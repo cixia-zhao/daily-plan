@@ -51,7 +51,7 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
     assert.equal(await fill.getAttribute('pathLength'),'100');
     assert.equal(await track.getAttribute('aria-valuenow'),'33');
     assert(Math.abs(await percent()-100/3)<.2,'原累计已含当前段，不重复加5分钟');
-    assert.match(await page.locator('#execute-goal-label').innerText(),/数学.*20 \/ 60 分/);
+    assert.match(await page.locator('#execute-goal-label').innerText(),/数学[\s\S]*20 \/ 60 分/);
     const geometry=await fill.evaluate(n=>{const l=n.getTotalLength();return [0,.1,.25,.5,.75].map(p=>{const q=n.getPointAtLength(p*l);return {x:q.x,y:q.y};});});
     const view=await track.evaluate(n=>({w:n.viewBox.baseVal.width,h:n.viewBox.baseVal.height}));
     assert(Math.abs(geometry[0].x-view.w/2)<.1&&geometry[0].y<4,'顶部中点为起点');
@@ -69,7 +69,7 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
       await load('ratio-'+value);assert(Math.abs(await percent()-value*100)<.01);
       await panel.screenshot({path:`/tmp/daily-plan-border-${Math.round(value*100)}-390.png`});
     }
-    await load('english');assert.match(await page.locator('#execute-goal-label').innerText(),/英语.*10 \/ 30 分/);
+    await load('english');assert.match(await page.locator('#execute-goal-label').innerText(),/英语[\s\S]*10 \/ 30 分/);
     await load('complete');assert.equal(await percent(),100);assert.match(await page.locator('#execute-goal-label').innerText(),/70 \/ 60/);
     assert.equal(await page.locator('#execute-goal-status').innerText(),'已达目标');assert(await page.locator('#execute-stop').isEnabled(),'达标继续计时');
     assert.equal(await page.locator('#execute-goal-remaining').innerText(),'超出 10 分');
@@ -102,8 +102,8 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
     assert.equal(await page.locator('#execute-goal-activity').innerText(),'有效计时中');
     await page.unroute(`**/api/daily-execution/${date}`);
     await page.locator('#execute-stop').click();await page.waitForFunction(()=>document.querySelector('#execute-stop').disabled&&document.querySelector('#execute-current-panel').getAttribute('aria-busy')==='false');
-    assert.match(await page.locator('#execute-goal-label').innerText(),/数学.*15 \/ 60/,'停止后采用真实累计');
-    await page.reload();await page.locator('#execution-controls-fab').click();await root.waitFor();assert.match(await page.locator('#execute-goal-label').innerText(),/数学.*15 \/ 60/);
+    assert.match(await page.locator('#execute-goal-label').innerText(),/数学[\s\S]*15 \/ 60/,'停止后采用真实累计');
+    await page.reload();await page.locator('#execution-controls-fab').click();await root.waitFor();assert.match(await page.locator('#execute-goal-label').innerText(),/数学[\s\S]*15 \/ 60/);
     await page.goto(base+'/execute?date=2026-10-19');await page.locator('#history-page-title').waitFor();assert(await root.isHidden(),'跨日不显示旧进度');
     assert.deepEqual(errors,[]);console.log('PASS: 按实际圆角周长顺时针目标边框、同卡吸顶与滚动、五视口和动态高度、累计／休息／超额／零目标／截止／刷新／减少动态效果');
   } finally {await browser.close();}

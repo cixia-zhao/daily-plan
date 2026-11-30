@@ -69,8 +69,10 @@ def undo_correction(connection, segment, now: str | None = None):
         return _undo_switch(connection, operation, now)
     group, left, _ = correction_neighbors(connection, segment)
     connection.execute(
-        "UPDATE task_execution_segments SET segment_kind='effective',time_category=?,label_id=?,label_name=?,is_estimated=0 WHERE id=?",
-        (left["time_category"], left["label_id"], left["label_name"], segment["id"]),
+        """UPDATE task_execution_segments
+           SET segment_kind='effective',time_category=?,label_id=?,label_name=?,is_estimated=0,focus_group_id=?
+           WHERE id=?""",
+        (left["time_category"], left["label_id"], left["label_name"], left["focus_group_id"], segment["id"]),
     )
     connection.execute("DELETE FROM execution_quick_corrections WHERE id=?", (group["id"],))
 
@@ -83,8 +85,17 @@ def _undo_switch(connection, operation, now: str | None):
         if not row:
             raise HTTPException(409, "关联记录已变化，未覆盖其他活动")
         current = dict(row)
-        allowed_end = int(identity) == operation["continuation_segment_id"] and expected["ended_at"] is None
-        if any(current.get(key) != value for key, value in expected.items() if not (allowed_end and key == "ended_at")):
+        closed_continuation = (
+            int(identity) == operation["continuation_segment_id"]
+            and expected["ended_at"] is None and current["ended_at"] is not None
+        )
+        closure_columns = {"ended_at", "stop_reason", "pause_resolved_at"}
+        if current["stopped_automatically"]:
+            closure_columns.update(("auto_stop_at", "stopped_automatically"))
+        if any(
+            current.get(key) != value for key, value in expected.items()
+            if not (closed_continuation and key in closure_columns)
+        ):
             raise HTTPException(409, "关联记录已修改，请先核对时间轴；原记录保留")
         rows[int(identity)] = current
     identities = tuple(rows)
@@ -97,10 +108,19 @@ def _undo_switch(connection, operation, now: str | None):
     if linked:
         raise HTTPException(409, "后面还有关联修正，请先撤销后一次修正")
     original = saved["original"]
-    original["ended_at"] = rows[operation["continuation_segment_id"]]["ended_at"]
-    if original.get("auto_stop_at") and now and _time(original["auto_stop_at"]) <= _time(now):
-        original["ended_at"] = original["ended_at"] or original["auto_stop_at"]
+    continuation = rows[operation["continuation_segment_id"]]
+    original["ended_at"] = continuation["ended_at"]
+    original["stop_reason"] = continuation["stop_reason"]
+    if original["stop_reason"] == "paused":
+        original["stop_reason"] = "correction"
+    original["pause_resolved_at"] = None
+    if continuation["ended_at"] is not None:
+        original["auto_stop_at"] = continuation["auto_stop_at"]
+        original["stopped_automatically"] = continuation["stopped_automatically"]
+    elif original.get("auto_stop_at") and now and _time(original["auto_stop_at"]) <= _time(now):
+        original["ended_at"] = original["auto_stop_at"]
         original["stopped_automatically"] = 1
+        original["stop_reason"] = "auto_stop"
         original["auto_stop_at"] = None
     connection.execute("DELETE FROM execution_quick_corrections WHERE id=?", (operation["id"],))
     connection.execute(
@@ -110,5 +130,5 @@ def _undo_switch(connection, operation, now: str | None):
     columns = [row[1] for row in connection.execute("PRAGMA table_info(task_execution_segments)") if row[1] != "id"]
     connection.execute(
         f"UPDATE task_execution_segments SET {','.join(f'{key}=?' for key in columns)} WHERE id=?",
-        (*[original[key] for key in columns], operation["source_segment_id"]),
+        (*[original.get(key) for key in columns], operation["source_segment_id"]),
     )

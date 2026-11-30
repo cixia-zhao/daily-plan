@@ -10,21 +10,31 @@
   <div class="execution-sheet-body"><div id="execution-workpage"><p id="execution-records-empty" class="muted" hidden></p>
 <section id="execute-current-panel" class="panel execution-current-panel hidden" aria-label="当前执行与计时">
   <div class="execution-current">
-    <div class="execution-current-task"><div class="execution-current-heading"><span class="step">当前执行</span></div><span id="execute-active-badge">当前空闲</span></div>
+    <div class="execution-current-top">
+      <div class="execution-current-task"><div class="execution-current-heading"><span class="step">当前执行</span></div><span id="execute-active-badge">当前空闲</span></div>
+      <button id="auto-stop-open" class="auto-stop-open" type="button" aria-label="设置自动停止" disabled{% if records_only|default(false) %} hidden{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 3V2m0 7v4l3 2"/></svg><span id="auto-stop-caption">自动停止</span></button>
+    </div>
     <div class="execution-clock-control">
       <div class="execution-clock-readout"><span id="execute-clock-caption" class="muted">选择任务开始</span><span id="execute-clock" role="timer" aria-label="本段已进行时间" aria-live="off">00:00:00</span></div>
-      <button id="execute-stop" class="ghost-button stop-current" type="button" disabled aria-label="停止计时">停止</button>
+      <div class="execution-transport-controls" role="group" aria-label="计时控制">
+        <button id="execute-play" class="execution-transport-btn execution-transport-play" type="button" aria-label="开始计时" title="开始计时"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#play"></use></svg><span class="sr-only">开始</span></button>
+        <button id="execute-pause" class="execution-transport-btn execution-transport-pause" type="button" aria-label="暂停计时" title="暂停计时" hidden><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#pause"></use></svg><span class="sr-only">暂停</span></button>
+        <button id="execute-stop" class="execution-transport-btn execution-transport-stop stop-current" type="button" disabled aria-label="停止计时" title="停止计时"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#stop"></use></svg><span id="execute-stop-sr" class="sr-only">停止</span></button>
+      </div>
     </div>
   </div>
   <div id="execute-goal-progress" class="execution-goal-progress" hidden>
-    <div class="execution-goal-caption"><span id="execute-goal-label"></span><span id="execute-goal-status"></span></div>
+    <div class="execution-goal-caption">
+      <span id="execute-goal-label" class="execution-goal-label"><button id="execute-project-switcher" class="execution-project-trigger" type="button" aria-expanded="false" aria-controls="execute-project-menu"><span id="execute-project-name" class="execution-project-name"></span><svg class="ui-icon execution-project-chevron" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#down"></use></svg></button> <span id="execute-goal-metric" class="execution-goal-metric"></span></span>
+      <span id="execute-goal-status"></span>
+    </div>
     <svg id="execute-goal-track" class="execution-goal-border" role="progressbar" aria-label="当前项目今日有效时间目标" aria-valuemin="0" aria-valuemax="100" focusable="false" hidden>
       <path class="execution-goal-border-track" aria-hidden="true"></path>
       <path id="execute-goal-fill" pathLength="100" aria-hidden="true"></path>
     </svg>
     <div class="execution-goal-detail"><span class="execution-goal-activity"><span class="execution-goal-signal" aria-hidden="true"><i></i><i></i><i></i></span><span id="execute-goal-activity"></span></span><span id="execute-goal-remaining"></span></div>
   </div>
-  <button id="auto-stop-open" class="auto-stop-open" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 3V2m0 7v4l3 2"/></svg><span id="auto-stop-caption">设置自动停止</span><span aria-hidden="true">›</span></button>
+  <div id="execute-project-menu" class="execution-project-menu" role="region" aria-label="切换计时项目" hidden></div>
 </section>
 <div id="execution-support" class="execution-support hidden">
   <div class="execution-save-note"><span id="execute-record-status" role="status">正在读取记录…</span><span id="execute-review-status">复盘待填写</span></div>
@@ -97,6 +107,50 @@
     <p id="quick-correction-context" class="muted"></p>
     <div id="time-correction-body" class="time-correction-body"></div>
     <p id="quick-correction-error" class="form-error" role="alert" hidden></p>
+  </form>
+</dialog>
+
+<dialog id="route-project-dialog" class="route-project-dialog" aria-labelledby="route-project-title">
+  <form id="route-project-form" novalidate>
+    <div class="modal-heading">
+      <h3 id="route-project-title">新建航线项目</h3>
+      <button id="route-project-close" type="button" class="ui-icon-button ui-icon-button-close" aria-label="关闭新建航线项目" title="关闭"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#close"></use></svg></button>
+    </div>
+    <p class="muted">保存到长期航线，同时加入今日可执行列表。</p>
+    <label>项目名称
+      <input id="route-project-name" name="title" type="text" maxlength="100" required autocomplete="off" placeholder="例如：毕业设计、论文精读">
+    </label>
+    <div class="route-project-grid">
+      <label>默认目标分钟
+        <input id="route-project-minutes" name="default_minutes" type="number" min="0" max="720" step="1" inputmode="numeric" placeholder="留空按 0">
+      </label>
+      <label>事项类型
+        <select id="route-project-kind" name="kind">
+          <option value="daily_goal">每日目标</option>
+          <option value="habit">习惯</option>
+          <option value="todo">具体待办</option>
+        </select>
+      </label>
+    </div>
+    <fieldset class="route-project-route-group">
+      <legend>归属航线</legend>
+      <div class="route-project-segmented" role="radiogroup" aria-label="归属航线">
+        <label class="route-project-radio">
+          <input type="radio" name="route" value="main" checked>
+          <span>主航线<small>进入每日核心目标</small></span>
+        </label>
+        <label class="route-project-radio">
+          <input type="radio" name="route" value="sub">
+          <span>副航线<small>折叠收在副航线区</small></span>
+        </label>
+      </div>
+      <p id="route-project-route-hint" class="muted route-project-route-hint" hidden></p>
+    </fieldset>
+    <p id="route-project-error" class="form-error" role="alert" hidden></p>
+    <div class="actions route-project-actions">
+      <button id="route-project-cancel" class="ghost-button" type="button">取消</button>
+      <button id="route-project-submit" class="primary" type="submit">保存并加入今日</button>
+    </div>
   </form>
 </dialog>
 

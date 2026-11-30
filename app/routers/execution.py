@@ -6,14 +6,18 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app.database import connect
 from app.routers.deps import begin_immediate, db_session
 from app.schemas import (
     CorrectionShortcutInput,
     DurationRecordInput,
     ExecutionAutoStopInput,
     ExecutionLabelStartInput,
+    ExecutionPausedStopInput,
+    ExecutionResumeInput,
     ExecutionSegmentCreateInput,
     ExecutionSegmentUpdateInput,
+    ExecutionStopInput,
     ExecutionTaskStartInput,
     QuickCorrectionInput,
     TemporaryTaskInput,
@@ -31,13 +35,17 @@ from app.services.execution_engine import (
     close_active_execution_segment,
     ensure_recordable_plan,
     get_active_execution_segment,
+    get_paused_segment,
     get_plan_row,
     get_task_row_for_execution,
     handle_word_segment_conflict,
     list_duration_records,
+    new_focus_group_id,
     prepare_execution_task,
+    resolve_paused_focus,
     resolve_segment_category,
     resolve_segment_label,
+    start_effective_segment,
     sync_plan_tasks_to_db,
     vocabulary_counts,
 )
@@ -74,17 +82,12 @@ def start_execution_task(plan_date: date, payload: ExecutionTaskStartInput, requ
         exclude_new = handle_word_segment_conflict(
             connection, day, task["category"], label_id, "effective", payload.duplicate_choice
         )
-        close_active_execution_segment(connection)
+        close_active_execution_segment(connection, stop_reason="switched")
         started_at = now_iso()
-        check_segment_overlap(connection, day, task["id"], started_at, None)
-        cursor = connection.execute(
-            """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,label_id,label_name,started_at,time_category,included)
-               VALUES(?,?,?,?,?,?,?,?)""",
-            (day, task["id"], "effective", label_id, label_name, started_at, "learning", 0 if exclude_new else 1),
+        resolve_paused_focus(connection, day, started_at)
+        start_effective_segment(
+            connection, day, task, label_id, label_name, started_at, new_focus_group_id(), not exclude_new,
         )
-        del cursor
-        connection.execute("UPDATE plans SET status='approved' WHERE id=? AND status='submitted'", (task["plan_id"],))
-        sync_plan_tasks_to_db(connection, task["plan_id"])
         return build_execution_payload(connection, day)
 
 
@@ -100,13 +103,15 @@ def start_execution_label(plan_date: date, payload: ExecutionLabelStartInput, re
         active = get_active_execution_segment(connection, day)
         if active and active["label_id"] == label["id"] and (payload.task_id is None or payload.task_id == active["task_id"]):
             return build_execution_payload(connection, day)
-        task_id = payload.task_id or (active["task_id"] if active else None)
+        previous = active or get_paused_segment(connection, day)
+        task_id = payload.task_id or (previous["task_id"] if previous else None)
         if task_id is None:
             raise HTTPException(409, "请先开始一个任务，再切换到标签")
         task = get_task_row_for_execution(connection, day, task_id)
         prepare_execution_task(connection, task)
-        close_active_execution_segment(connection)
+        close_active_execution_segment(connection, stop_reason="switched")
         started_at = now_iso()
+        resolve_paused_focus(connection, day, started_at)
         check_segment_overlap(connection, day, task["id"], started_at, None)
         segment_kind = "counted_label" if label["bucket"] == "counted" else "interrupt_label"
         cursor = connection.execute(
@@ -155,16 +160,21 @@ def quick_correct_execution(plan_date: date, payload: QuickCorrectionInput, requ
         if active_start and start < active_start:
             raise HTTPException(409, "补记时长超过当前有效学习段，请选择更短的时长；原记录保留")
         start_text = local_iso(start)
+        focus_group_id = active["focus_group_id"] or new_focus_group_id()
         cancel_reminders(connection, active["id"])
-        connection.execute("UPDATE task_execution_segments SET ended_at=? WHERE id=?", (start_text, active["id"]))
+        connection.execute(
+            """UPDATE task_execution_segments SET ended_at=?,auto_stop_at=NULL,stop_reason='correction',focus_group_id=?
+               WHERE id=?""",
+            (start_text, focus_group_id, active["id"]),
+        )
         check_segment_overlap(connection, day, task["id"], start_text, now)
         category = payload.time_category
         builtin_key = "quick_distraction" if category == "distraction" else "quick_life"
         builtin = QUICK_CORRECTION_BUILTINS[builtin_key]
         correction_id = int(
             connection.execute(
-                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,ended_at,is_estimated)
-                   VALUES(?,?,?,?,?,?,?,?,1)""",
+                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,ended_at,is_estimated,stop_reason)
+                   VALUES(?,?,?,?,?,?,?,?,1,'correction')""",
                 (
                     day,
                     task["id"],
@@ -180,8 +190,8 @@ def quick_correct_execution(plan_date: date, payload: QuickCorrectionInput, requ
         check_segment_overlap(connection, day, task["id"], now, None)
         continuation_id = int(
             connection.execute(
-                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,included,auto_stop_at)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,included,auto_stop_at,focus_group_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (
                     day,
                     task["id"],
@@ -192,10 +202,10 @@ def quick_correct_execution(plan_date: date, payload: QuickCorrectionInput, requ
                     now,
                     active["included"],
                     active["auto_stop_at"],
+                    focus_group_id,
                 ),
             ).lastrowid
         )
-        connection.execute("UPDATE task_execution_segments SET auto_stop_at=NULL WHERE id=?", (active["id"],))
         connection.execute(
             """INSERT INTO execution_quick_corrections(plan_date,request_id,source_segment_id,correction_segment_id,continuation_segment_id,minutes,time_category,created_at)
                VALUES(?,?,?,?,?,?,?,?)""",
@@ -290,24 +300,28 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
                 "auto_stop_at": None,
             }
         start_text, end_text = local_iso(start), local_iso(end)
+        focus_group_id = active["focus_group_id"] or new_focus_group_id()
+        source_group = focus_group_id if payload.mode == "segment" else None
+        correction_group = focus_group_id if payload.mode == "switch" else None
         cancel_reminders(connection, active["id"])
         connection.execute(
-            "UPDATE task_execution_segments SET ended_at=?,auto_stop_at=NULL WHERE id=?",
-            (start_text, active["id"]),
+            """UPDATE task_execution_segments SET ended_at=?,auto_stop_at=NULL,stop_reason='correction',focus_group_id=?
+               WHERE id=?""",
+            (start_text, source_group, active["id"]),
         )
         check_segment_overlap(connection, day, task["id"], start_text, end_text)
         correction_id = int(
             connection.execute(
-                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,ended_at,is_estimated)
-                   VALUES(?,?,?,?,?,?,?,?,1)""",
-                (day, task["id"], kind, category, label_id, label_name, start_text, end_text),
+                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,ended_at,is_estimated,stop_reason,focus_group_id)
+                   VALUES(?,?,?,?,?,?,?,?,1,'correction',?)""",
+                (day, task["id"], kind, category, label_id, label_name, start_text, end_text, correction_group),
             ).lastrowid
         )
         check_segment_overlap(connection, day, continued["task_id"], end_text, None)
         continuation_id = int(
             connection.execute(
-                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,auto_stop_at)
-                   VALUES(?,?,?,?,?,?,?,?)""",
+                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,auto_stop_at,focus_group_id)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
                 (
                     day,
                     continued["task_id"],
@@ -317,6 +331,7 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
                     continued["label_name"],
                     end_text,
                     continued["auto_stop_at"],
+                    focus_group_id,
                 ),
             ).lastrowid
         )
@@ -379,15 +394,123 @@ def set_execution_auto_stop(plan_date: date, payload: ExecutionAutoStopInput, re
         return build_execution_payload(connection, day)
 
 
-@router.post("/daily-execution/{plan_date}/stop")
-def stop_execution(plan_date: date, request: Request):
+def _scoped_ended_at(segment, payload: ExecutionStopInput, current_time: datetime) -> str:
+    started_at = parse_iso_datetime(segment["started_at"])
+    assert started_at is not None
+    if started_at != parse_iso_datetime(payload.started_at.isoformat()):
+        raise HTTPException(409, "计时的开始时间已修改，请重新确认")
+    latest_elapsed = max(0, int((current_time - started_at).total_seconds()))
+    return local_iso(started_at + timedelta(seconds=min(payload.elapsed_seconds, latest_elapsed)))
+
+
+@router.post("/daily-execution/{plan_date}/pause")
+def pause_execution(plan_date: date, request: Request, payload: ExecutionStopInput | None = None):
     day = plan_date.isoformat()
+    # Inspect the targeted running row before auto-stop settlement so a due timer can
+    # be closed and returned as auto_stop within the same transaction.
+    with connect(request.app.state.database_path) as connection:
+        begin_immediate(connection)
+        active = get_active_execution_segment(connection, day)
+        if not active or (payload and payload.segment_id != active["id"]):
+            if payload and connection.execute(
+                """SELECT 1 FROM task_execution_segments
+                   WHERE id=? AND plan_date=? AND ended_at IS NOT NULL AND stopped_automatically=1""",
+                (payload.segment_id, day),
+            ).fetchone():
+                return build_execution_payload(connection, day)
+            raise HTTPException(409, "找不到要暂停的计时，请核对当前记录")
+        now = now_iso()
+        current_time = parse_iso_datetime(now)
+        assert current_time is not None
+        due = parse_iso_datetime(active["auto_stop_at"])
+        if due is not None and due <= current_time:
+            ended_at = now
+        else:
+            if active["segment_kind"] != "effective":
+                raise HTTPException(409, "只有有效学习计时可以暂停")
+            ended_at = _scoped_ended_at(active, payload, current_time) if payload else now
+        resolve_paused_focus(connection, day, now)
+        close_active_execution_segment(
+            connection, day, ended_at=ended_at, segment_id=active["id"], stop_reason="paused",
+        )
+        plan = get_plan_row(connection, day)
+        if plan:
+            sync_plan_tasks_to_db(connection, plan["id"])
+        return build_execution_payload(connection, day)
+
+
+@router.post("/daily-execution/{plan_date}/resume")
+def resume_execution(plan_date: date, request: Request, payload: ExecutionResumeInput | None = None):
+    day = plan_date.isoformat()
+    payload = payload or ExecutionResumeInput()
     with db_session(request) as connection:
         begin_immediate(connection)
+        if get_active_execution_segment(connection):
+            raise HTTPException(409, "已有正在计时的记录，请先停止当前计时")
+        paused = get_paused_segment(connection, day)
+        if (
+            not paused
+            or payload.focus_group_id not in (None, paused["focus_group_id"])
+            or payload.paused_segment_id not in (None, paused["id"])
+        ):
+            raise HTTPException(409, "找不到要继续的暂停记录，请核对当前记录")
+        task = get_task_row_for_execution(connection, day, paused["task_id"])
+        exclude_new = handle_word_segment_conflict(
+            connection, day, task["category"], paused["label_id"], "effective", payload.duplicate_choice,
+        )
+        started_at = now_iso()
+        resolve_paused_focus(connection, day, started_at)
+        start_effective_segment(
+            connection, day, task, paused["label_id"], paused["label_name"],
+            started_at, paused["focus_group_id"], not exclude_new,
+        )
+        return build_execution_payload(connection, day)
+
+
+@router.post("/daily-execution/{plan_date}/stop")
+def stop_execution(
+    plan_date: date, request: Request, payload: ExecutionStopInput | ExecutionPausedStopInput | None = None,
+):
+    day = plan_date.isoformat()
+    # A scoped stop must compare its validated click time with the deadline under the write lock.
+    session = connect(request.app.state.database_path) if isinstance(payload, ExecutionStopInput) else db_session(request)
+    with session as connection:
+        begin_immediate(connection)
+        if isinstance(payload, ExecutionPausedStopInput):
+            paused = connection.execute(
+                """SELECT focus_group_id, pause_resolved_at FROM task_execution_segments
+                   WHERE id=? AND plan_date=? AND stop_reason='paused'""",
+                (payload.paused_segment_id, day),
+            ).fetchone()
+            if not paused or payload.focus_group_id not in (None, paused["focus_group_id"]):
+                raise HTTPException(409, "找不到要停止的暂停记录，请核对当前记录")
+            if paused["pause_resolved_at"] is None:
+                if get_active_execution_segment(connection, day):
+                    raise HTTPException(409, "已有正在计时的记录，请核对当前计时")
+                resolve_paused_focus(connection, day, now_iso())
+            return build_execution_payload(connection, day)
+
+        ended_at = None
+        if payload is not None:
+            segment = connection.execute(
+                "SELECT started_at, ended_at FROM task_execution_segments WHERE id=? AND plan_date=?",
+                (payload.segment_id, day),
+            ).fetchone()
+            if segment is None:
+                raise HTTPException(409, "找不到要停止的计时，请核对当前记录")
+            if segment["ended_at"] is not None:
+                return build_execution_payload(connection, day)
+            current_time = parse_iso_datetime(now_iso())
+            assert current_time is not None
+            ended_at = _scoped_ended_at(segment, payload, current_time)
         plan = get_plan_row(connection, day)
-        closed_task_id = close_active_execution_segment(connection, day)
+        closed_task_id = close_active_execution_segment(
+            connection, day, ended_at=ended_at, segment_id=payload.segment_id if payload else None,
+            stop_reason="stopped",
+        )
         if closed_task_id is None:
             raise HTTPException(409, "当前没有正在计时的记录")
+        resolve_paused_focus(connection, day, now_iso())
         if plan:
             sync_plan_tasks_to_db(connection, plan["id"])
         return build_execution_payload(connection, day)
@@ -410,8 +533,8 @@ def create_execution_segment(plan_date: date, payload: ExecutionSegmentCreateInp
         check_segment_overlap(connection, day, task["id"], start_str, end_str)
         connection.execute(
             """INSERT INTO task_execution_segments(
-                   plan_date,task_id,segment_kind,label_id,label_name,started_at,ended_at,time_category,included
-               ) VALUES(?,?,?,?,?,?,?,?,?)""",
+                   plan_date,task_id,segment_kind,label_id,label_name,started_at,ended_at,time_category,included,stop_reason
+               ) VALUES(?,?,?,?,?,?,?,?,?,'manual')""",
             (
                 day,
                 task["id"],
@@ -511,9 +634,20 @@ def update_execution_segment(
         included = existing["included"] if label_id == existing["label_id"] and payload.duplicate_choice is None else 1
         if exclude_updated:
             included = 0
+        identity_changed = (
+            task["id"] != existing["task_id"] or payload.segment_kind != existing["segment_kind"]
+            or label_id != existing["label_id"]
+        )
+        focus_group_id = existing["focus_group_id"]
+        pause_resolved_at = existing["pause_resolved_at"]
+        if identity_changed:
+            focus_group_id = new_focus_group_id() if running and payload.segment_kind == "effective" else None
+            if existing["stop_reason"] == "paused" and pause_resolved_at is None:
+                pause_resolved_at = now_iso()
         connection.execute(
             """UPDATE task_execution_segments
-               SET task_id=?, segment_kind=?, label_id=?, label_name=?, started_at=?, ended_at=?, time_category=?, included=?
+               SET task_id=?, segment_kind=?, label_id=?, label_name=?, started_at=?, ended_at=?, time_category=?,
+                   included=?, focus_group_id=?, pause_resolved_at=?
                WHERE id=?""",
             (
                 task["id"],
@@ -524,22 +658,18 @@ def update_execution_segment(
                 end_str,
                 new_time_category,
                 included,
+                focus_group_id,
+                pause_resolved_at,
                 segment_id,
             ),
         )
         if running and (
-            payload.task_id != existing["task_id"]
-            or payload.segment_kind != existing["segment_kind"]
-            or label_id != existing["label_id"]
+            identity_changed
             or start_str != existing["started_at"]
             or payload.time_category not in (None, existing["time_category"])
         ):
             cancel_reminders(connection, segment_id)
-            if (
-                payload.task_id != existing["task_id"]
-                or payload.segment_kind != existing["segment_kind"]
-                or label_id != existing["label_id"]
-            ):
+            if identity_changed:
                 connection.execute("UPDATE task_execution_segments SET auto_stop_at=NULL WHERE id=?", (segment_id,))
         connection.execute("UPDATE plans SET status='approved' WHERE id=? AND status='submitted'", (existing["plan_id"],))
         sync_plan_tasks_to_db(connection, existing["plan_id"])

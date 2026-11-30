@@ -14,7 +14,7 @@ from app.services.settings_store import (
     assert_unique_effective_name,
     get_settings,
     save_settings_record,
-    store_effective_label_settings,
+    store_settings,
 )
 
 router = APIRouter()
@@ -41,7 +41,7 @@ def create_effective_label(category: Category, payload: EffectiveLabelNameInput,
         labels = settings["effective_labels_by_category"].setdefault(category, [])
         assert_unique_effective_name(labels, payload.name)
         labels.append({"id": f"effective_{category}_{uuid4().hex}", "name": payload.name, "is_system": False})
-        return store_effective_label_settings(connection, settings)
+        return store_settings(connection, settings)
 
 
 @router.patch("/settings/effective-labels/{category}/{label_id}")
@@ -55,7 +55,7 @@ def rename_effective_label(category: Category, label_id: str, payload: Effective
             raise HTTPException(404, "有效细分标签不存在，请刷新后重试")
         assert_unique_effective_name(labels, payload.name, label_id)
         label["name"] = payload.name
-        return store_effective_label_settings(connection, settings)
+        return store_settings(connection, settings)
 
 
 @router.delete("/settings/effective-labels/{category}/{label_id}")
@@ -70,7 +70,7 @@ def delete_effective_label(category: Category, label_id: str, request: Request):
         deleted = settings.setdefault("deleted_effective_label_ids", {}).setdefault(category, [])
         if label_id not in deleted:
             deleted.append(label_id)
-        return store_effective_label_settings(connection, settings)
+        return store_settings(connection, settings)
 
 
 @router.get("/system/health")

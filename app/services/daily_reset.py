@@ -55,9 +55,14 @@ def restore_snapshot(connection, plan_date: str, snapshot_id: int, restored_at: 
     if any(capture_day(connection,plan_date).values()):
         raise HTTPException(409, '这一天已有新数据，已保留；请先处理新记录，恢复不会覆盖它们')
     data = json.loads(row['snapshot_json'])
-    for segment in data['task_execution_segments']:
+    for segment in data.get('task_execution_segments', []):
         # 原激活段只恢复到重置时刻，不能重新成为运行中的计时。
-        segment['ended_at'] = segment['ended_at'] or row['created_at']
+        if segment['ended_at'] is None:
+            segment['ended_at'] = row['created_at']
+            segment['auto_stop_at'] = None
+            segment['stop_reason'] = 'reset'
+        if segment.get('stop_reason') == 'paused' and segment.get('pause_resolved_at') is None:
+            segment['pause_resolved_at'] = restored_at
         check_overlap(connection,plan_date,segment['task_id'],segment['started_at'],segment['ended_at'])
     for table in TABLE_ORDER:
         for record in data.get(table, []):

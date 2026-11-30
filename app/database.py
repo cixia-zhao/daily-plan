@@ -21,6 +21,9 @@ _COLUMN_MIGRATIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("is_estimated", "INTEGER NOT NULL DEFAULT 0"),
         ("auto_stop_at", "TEXT"),
         ("stopped_automatically", "INTEGER NOT NULL DEFAULT 0"),
+        ("focus_group_id", "TEXT"),
+        ("stop_reason", "TEXT"),
+        ("pause_resolved_at", "TEXT"),
     ),
     "execution_quick_corrections": (
         ("request_json", "TEXT"),
@@ -50,6 +53,7 @@ def initialize(path: str | Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(path, timeout=15.0) as connection:
         connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("BEGIN IMMEDIATE")
         cursor = connection.cursor()
         # 先对已存在的历史表补齐列，再统一创建表与索引（包含依赖新列的局部索引）。
         existing_tables = {

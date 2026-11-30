@@ -266,11 +266,15 @@ def is_vocabulary_word_segment(category: str, label_id: str | None, segment_kind
 
 def serialize_category_catalog(settings: dict[str, Any]) -> dict[str, dict[str, Any]]:
     titles = settings.get("task_titles") or DEFAULT_TASK_TITLES
+    custom_defaults = settings.get("custom_project_defaults", {})
     keys = list(CATEGORY_DEFINITIONS.keys())
     for key in (settings.get("main_project_categories") or []):
         if key not in keys:
             keys.append(key)
     for key in titles:
+        if key not in keys:
+            keys.append(key)
+    for key in custom_defaults:
         if key not in keys:
             keys.append(key)
     catalog: dict[str, dict[str, Any]] = {}
@@ -290,4 +294,6 @@ def serialize_category_catalog(settings: dict[str, Any]) -> dict[str, dict[str, 
             "palette_index": meta["palette_index"],
             "icon_key": meta["icon_key"],
         }
+        if key in custom_defaults:
+            catalog[key].update(custom_defaults[key], default_task_type=custom_defaults[key]["kind"])
     return catalog

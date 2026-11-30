@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 from fastapi import HTTPException
 
@@ -130,6 +131,56 @@ def get_active_execution_segment(connection, plan_date: str | None = None):
     ).fetchone()
 
 
+def new_focus_group_id() -> str:
+    return f"fg_{uuid4().hex}"
+
+
+def get_paused_segment(connection, plan_date: str):
+    return connection.execute(
+        """SELECT s.*, t.category
+           FROM task_execution_segments s JOIN tasks t ON t.id=s.task_id
+           WHERE s.plan_date=? AND s.stop_reason='paused' AND s.pause_resolved_at IS NULL
+             AND s.segment_kind='effective' AND s.ended_at IS NOT NULL AND s.focus_group_id IS NOT NULL""",
+        (plan_date,),
+    ).fetchone()
+
+
+def resolve_paused_focus(connection, plan_date: str, resolved_at: str) -> None:
+    connection.execute(
+        """UPDATE task_execution_segments SET pause_resolved_at=?
+           WHERE plan_date=? AND stop_reason='paused' AND pause_resolved_at IS NULL""",
+        (resolved_at, plan_date),
+    )
+
+
+def serialize_paused_focus(connection, plan_date: str, segments: list[dict]) -> dict | None:
+    paused = get_paused_segment(connection, plan_date)
+    if not paused:
+        return None
+    anchor = next((segment for segment in segments if segment["id"] == paused["id"]), None)
+    if anchor is None or anchor["stop_reason"] != "paused":
+        return None
+    group = [
+        segment for segment in segments
+        if segment["focus_group_id"] == paused["focus_group_id"] and segment["segment_kind"] == "effective"
+    ]
+    paused_at = parse_iso_datetime(anchor["ended_at"])
+    assert paused_at is not None
+    return {
+        "focus_group_id": paused["focus_group_id"],
+        "paused_segment_id": paused["id"],
+        "task_id": anchor["task_id"],
+        "task_title": anchor["task_title"],
+        "category": paused["category"],
+        "label_id": anchor["label_id"],
+        "label_name": anchor["label_name"],
+        "paused_at": paused_at.isoformat(),
+        "segment_seconds": anchor["seconds"],
+        "group_effective_seconds": sum(segment["seconds"] for segment in group if segment["included"]),
+        "segment_count": len(group),
+    }
+
+
 def serialize_execution_segment_row(row, *, reference_now: str | None = None) -> dict:
     ended_at = row["ended_at"]
     stopped_automatically = bool(row["stopped_automatically"])
@@ -158,6 +209,8 @@ def serialize_execution_segment_row(row, *, reference_now: str | None = None) ->
         "is_estimated": bool(row["is_estimated"]),
         "auto_stop_at": row["auto_stop_at"],
         "stopped_automatically": stopped_automatically,
+        "focus_group_id": row["focus_group_id"],
+        "stop_reason": ("auto_stop" if stopped_automatically else row["stop_reason"]) if ended_at else None,
     }
 
 
@@ -432,6 +485,7 @@ def build_execution_payload(connection, plan_date: str) -> dict:
         "correction_activities": list(correction_activities(settings).values()),
         "correction_shortcuts": correction_shortcuts(connection),
         "active_segment": active,
+        "paused_focus": None if active else serialize_paused_focus(connection, plan_date, segments),
         "segments": segments,
         "duration_records": duration_records,
         "vocabulary_counts": vocabulary_counts(connection, plan_date),
@@ -508,26 +562,54 @@ def check_segment_overlap(
     assert_no_segment_overlap(connection, plan_date, task_id, started_at, ended_at, skip_segment_id=skip_segment_id)
 
 
-def close_active_execution_segment(connection, plan_date: str | None = None, ended_at: str | None = None) -> int | None:
+def close_active_execution_segment(
+    connection, plan_date: str | None = None, ended_at: str | None = None, *, segment_id: int | None = None,
+    stop_reason: str,
+) -> int | None:
     active = get_active_execution_segment(connection, plan_date)
-    if not active:
+    if not active or (segment_id is not None and active["id"] != segment_id):
         return None
     cancel_reminders(connection, active["id"])
-    effective_end = ended_at or now_iso()
+    current_time = now_iso()
+    effective_end = ended_at or current_time
     auto_stop = parse_iso_datetime(active["auto_stop_at"]) if active["auto_stop_at"] else None
     end_dt = parse_iso_datetime(effective_end)
     start_dt = parse_iso_datetime(active["started_at"])
-    automatic = bool(auto_stop and end_dt and auto_stop <= end_dt)
+    deadline_reference = parse_iso_datetime(current_time)
+    if stop_reason == "stopped" and segment_id is not None and ended_at is not None:
+        deadline_reference = end_dt
+    automatic = bool(auto_stop and deadline_reference and auto_stop <= deadline_reference)
     if automatic:
         effective_end = active["auto_stop_at"]
         end_dt = auto_stop
+        stop_reason = "auto_stop"
     if end_dt and start_dt and end_dt <= start_dt:
         effective_end = active["started_at"]
+    focus_group_id = active["focus_group_id"]
+    if stop_reason == "paused" and focus_group_id is None:
+        focus_group_id = new_focus_group_id()
     connection.execute(
-        "UPDATE task_execution_segments SET ended_at=?,auto_stop_at=?,stopped_automatically=? WHERE id=?",
-        (effective_end, active["auto_stop_at"] if automatic else None, int(automatic), active["id"]),
+        """UPDATE task_execution_segments
+           SET ended_at=?,auto_stop_at=?,stopped_automatically=?,stop_reason=?,focus_group_id=?,pause_resolved_at=NULL
+           WHERE id=?""",
+        (effective_end, active["auto_stop_at"] if automatic else None, int(automatic), stop_reason, focus_group_id, active["id"]),
     )
     return active["task_id"]
+
+
+def start_effective_segment(
+    connection, day: str, task, label_id: str | None, label_name: str | None,
+    started_at: str, focus_group_id: str, included: bool,
+) -> None:
+    check_segment_overlap(connection, day, task["id"], started_at, None)
+    connection.execute(
+        """INSERT INTO task_execution_segments(
+               plan_date,task_id,segment_kind,label_id,label_name,started_at,time_category,included,focus_group_id
+           ) VALUES(?,?,'effective',?,?,?,'learning',?,?)""",
+        (day, task["id"], label_id, label_name, started_at, int(included), focus_group_id),
+    )
+    connection.execute("UPDATE plans SET status='approved' WHERE id=? AND status='submitted'", (task["plan_id"],))
+    sync_plan_tasks_to_db(connection, task["plan_id"])
 
 
 def resolve_segment_label(

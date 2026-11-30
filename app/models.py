@@ -96,12 +96,18 @@ CREATE TABLE IF NOT EXISTS task_execution_segments (
     is_estimated INTEGER NOT NULL DEFAULT 0,
     auto_stop_at TEXT,
     stopped_automatically INTEGER NOT NULL DEFAULT 0,
+    focus_group_id TEXT,
+    stop_reason TEXT,
+    pause_resolved_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_execution_segments_plan_date ON task_execution_segments(plan_date);
 CREATE INDEX IF NOT EXISTS idx_execution_segments_task_id ON task_execution_segments(task_id);
 CREATE INDEX IF NOT EXISTS idx_execution_segments_time_window ON task_execution_segments(started_at, ended_at);
 CREATE INDEX IF NOT EXISTS idx_execution_segments_active ON task_execution_segments(plan_date, started_at) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_segments_focus_group ON task_execution_segments(plan_date, focus_group_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_segments_unresolved_pause ON task_execution_segments(plan_date)
+    WHERE stop_reason = 'paused' AND pause_resolved_at IS NULL;
 CREATE TABLE IF NOT EXISTS execution_quick_corrections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plan_date TEXT NOT NULL,
@@ -136,6 +142,14 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value_json TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Keep receipts after task deletion so retries cannot recreate deleted projects.
+CREATE TABLE IF NOT EXISTS route_project_requests (
+    request_id TEXT PRIMARY KEY NOT NULL,
+    plan_date TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    task_id INTEGER NOT NULL,
+    category TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS execution_reminders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

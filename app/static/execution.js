@@ -12,6 +12,10 @@ if (page === 'execute' || $('#execution-overlay')) {
   let executionState = null;
   let notificationState = null;
   let selectedTaskId = null;
+  let explicitlySelectedTaskId = null;
+  let projectMenuOpen = false;
+  let projectMenuPurpose = 'switch';
+  let projectMenuBranchTaskId = null;
   let controlsExpanded = false;
   let controlsHadActive = false;
   let controlsDate = null;
@@ -19,25 +23,48 @@ if (page === 'execute' || $('#execution-overlay')) {
   let executionRevision = 0;
   let executionWrites = 0;
   let executionLoadSequence = 0;
-  let liveSyncPending = false;
+  let liveSyncRevision = null;
   let clockSource = null;
   let clockSeconds = 0;
+  let clockPreviousFocusSeconds = 0;
   let clockReceivedAt = 0;
   let clockActive = false;
   let syncFailed = false;
   let operationUnconfirmed = false;
   let timingPending = false;
   let timingAction = '';
+  let stopAttempt = null;
+  const confirmationTimeout = 8000;
   let autoStopBusy = false;
   let quickCorrectionBusy = false;
   let wordCountsBusy = false;
+  let routeProjectBusy = false;
+  let routeProjectRequestId = null;
   let confirmingWordCountDelete = false;
   const receivedTimes = new WeakMap();
+
+  function generateRequestId() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    if (window.crypto?.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  function formatClockSeconds(rawSeconds) {
+    const seconds = Math.max(0, Math.floor(Number(rawSeconds || 0)));
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0'))
+      .join(':');
+  }
 
   let segmentDialogDate = null;
   let segmentEditBusy = false;
   const segmentDialog = $('#segment-edit-dialog');
-  const chronology = new ExecutionTimeline($('#execute-chronology'), openSegmentEditor, openNewSegmentEditor);
+  const chronology = new ExecutionTimeline($('#execute-chronology'), openSegmentEditor, openNewSegmentEditor, executionClockNow);
 
   $('#segment-edit-close').onclick = () => { if (!segmentEditBusy) segmentDialog.close(); };
   segmentDialog.addEventListener('close', () => {
@@ -53,7 +80,7 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   function openSegmentEditor(id) {
     const segment = executionState?.segments.find(item => item.id === id);
-    if (!segment || timingPending || segmentEditBusy) return;
+    if (!segment || timingBlocked() || segmentEditBusy) return;
     segmentDialogDate = dateInput.value;
     $('#segment-edit-title').textContent = segment.ended_at ? '编辑时间段' : '编辑运行中记录';
     $('#segment-edit-context').textContent = `${segment.task_title} · ${timeCategoryNames[segmentTimeCategory(segment)]}${segment.is_estimated ? ' · 补记·估计' : ''}`;
@@ -72,8 +99,12 @@ if (page === 'execute' || $('#execution-overlay')) {
   const phoneSheet = matchMedia('(max-width:999px)');
   const pinnedControls = () => !recordsOnly && !historyView && !phoneSheet.matches;
 
+  function timingBlocked() {
+    return timingPending || stopAttempt !== null;
+  }
+
   function controlsBusy() {
-    return timingPending || segmentEditBusy || quickCorrectionBusy || wordCountsBusy || autoStopBusy;
+    return timingPending || segmentEditBusy || quickCorrectionBusy || wordCountsBusy || autoStopBusy || routeProjectBusy;
   }
 
   function beginControlsClose() {
@@ -132,11 +163,13 @@ if (page === 'execute' || $('#execution-overlay')) {
       return;
     }
     const active = executionState?.active_segment;
+    const paused = !active ? executionState?.paused_focus || null : null;
     const pinned = pinnedControls();
     if (controlsDate !== dateInput.value) {
       controlsDate = dateInput.value;
       controlsExpanded = false;
       controlsHadActive = false;
+      closeProjectMenu();
       resetRecordsPage();
     }
     if ((active && !controlsHadActive) || timingPending || !$('#execute-operation-feedback').hidden) {
@@ -145,10 +178,12 @@ if (page === 'execute' || $('#execution-overlay')) {
       !pinned
       && controlsHadActive
       && !active
+      && !paused
       && !segmentDialog.open
       && !$('#quick-correction-dialog').open
       && !$('#word-count-dialog').open
       && !$('#auto-stop-dialog').open
+      && !$('#route-project-dialog')?.open
       && !recordsPageOpen
     ) {
       controlsExpanded = false;
@@ -159,6 +194,9 @@ if (page === 'execute' || $('#execution-overlay')) {
     if (controlsRoot.hidden && shown) controlsRoot.style.removeProperty('animation');
     controlsRoot.hidden = !shown;
     controlsFab.hidden = recordsOnly || shown || active;
+    controlsFab.classList.toggle('has-paused', Boolean(paused));
+    controlsFab.setAttribute('aria-label', paused ? '打开计时与记录（有已暂停的专注）' : '打开计时与记录');
+    controlsFab.title = paused ? '打开计时与记录（有已暂停的专注）' : '打开计时与记录';
     restoreFloatingPosition();
     mini.hidden = recordsOnly || shown || !active;
     controlsFab.setAttribute('aria-expanded', String(controlsExpanded));
@@ -167,7 +205,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     $('#execution-controls-close').disabled = controlsBusy();
     controlsRoot.setAttribute('role', pinned ? 'region' : 'dialog');
     $('#execution-sheet-handle').disabled = controlsBusy();
-    $('#execution-mini-stop').disabled = timingPending;
+    $('#execution-mini-stop').disabled = timingBlocked();
     backdrop.hidden = !shown || !phoneSheet.matches;
     const modal = shown && phoneSheet.matches;
     controlsRoot.setAttribute('aria-modal', String(modal));
@@ -409,7 +447,7 @@ if (page === 'execute' || $('#execution-overlay')) {
   document.addEventListener('keydown', event => {
     if (historyView || pinnedControls() || !controlsExpanded || document.querySelector('dialog[open]')) return;
     if (event.key === 'Escape') {
-      if (executionUiState.expandedLabelBucket || executionUiState.effectivePickerTaskId !== null) return;
+      if (projectMenuOpen || executionUiState.expandedLabelBucket || executionUiState.effectivePickerTaskId !== null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       closeExecutionControls();
@@ -442,14 +480,55 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   function updateTimingControls() {
     const active = executionState?.active_segment;
+    const paused = !active ? executionState?.paused_focus || null : null;
+    const hasTasks = Boolean(executionState?.tasks?.length);
+    const canPause = Boolean(active && active.segment_kind === 'effective');
+    const blocked = timingBlocked();
     currentPanel.setAttribute('aria-busy', String(timingPending));
-    $('#execute-stop').disabled = timingPending || !active;
-    $('#execute-stop').textContent = timingPending && timingAction === '停止' ? '正在停止…' : '停止';
-    $('#quick-correction-open').disabled = timingPending || quickCorrectionBusy || !active || active.included === false;
+    const playBtn = $('#execute-play');
+    const pauseBtn = $('#execute-pause');
+    const stopBtn = $('#execute-stop');
+    const stopSr = $('#execute-stop-sr');
+    if (playBtn) {
+      playBtn.hidden = Boolean(active) || recordsOnly || historyView;
+      playBtn.disabled = blocked || !hasTasks;
+      playBtn.classList.toggle('is-resume', Boolean(paused));
+      const playLabel = paused ? '继续本轮专注' : '开始计时';
+      playBtn.setAttribute('aria-label', playLabel);
+      playBtn.title = playLabel;
+      const sr = $('.sr-only', playBtn);
+      if (sr) sr.textContent = paused ? '继续' : '开始';
+    }
+    if (pauseBtn) {
+      pauseBtn.hidden = !canPause || recordsOnly || historyView;
+      pauseBtn.disabled = blocked || !canPause;
+      const pauseLabel = stopAttempt?.action === 'pause' ? (timingPending ? '正在暂停…' : '暂停待核对') : '暂停计时';
+      pauseBtn.setAttribute('aria-label', pauseLabel);
+      pauseBtn.title = pauseLabel;
+      const sr = $('.sr-only', pauseBtn);
+      if (sr) sr.textContent = pauseLabel;
+    }
+    stopBtn.hidden = !active && !paused;
+    stopBtn.disabled = blocked || stopBtn.hidden;
+    const stoppingStop = stopAttempt?.action === 'stop' || stopAttempt?.action === 'stop-paused';
+    const stopText = stoppingStop
+      ? (timingPending ? '正在停止…' : '待核对')
+      : paused
+        ? '结束本轮专注'
+        : '停止计时';
+    stopBtn.setAttribute('aria-label', stopText);
+    stopBtn.title = stopText;
+    if (stopSr) stopSr.textContent = stoppingStop ? (timingPending ? '正在停止…' : '待核对') : paused ? '结束' : '停止';
+    const switcher = $('#execute-project-switcher');
+    if (switcher) switcher.disabled = blocked || !hasTasks || recordsOnly || historyView;
+    const routeOpen = $('#route-project-open');
+    if (routeOpen) routeOpen.disabled = blocked || routeProjectBusy || !executionState?.plan;
+    $('#auto-stop-open').disabled = blocked || !active;
+    $('#quick-correction-open').disabled = blocked || quickCorrectionBusy || !active || active.included === false;
     $$('.task-start-button, .effective-start-option, .execution-label-button, #mobile-counted-toggle, #mobile-interrupt-toggle').forEach(button => {
-      button.disabled = timingPending;
+      button.disabled = blocked;
     });
-    $('#mobile-return-effective').disabled = timingPending || !(active && active.segment_kind !== 'effective' && active.task_id);
+    $('#mobile-return-effective').disabled = blocked || !(active && active.segment_kind !== 'effective' && active.task_id);
     updateExecutionControls();
   }
 
@@ -461,11 +540,12 @@ if (page === 'execute' || $('#execution-overlay')) {
     requestAnimationFrame(() => $('#execute-operation-feedback').scrollIntoView({ block: 'nearest' }));
   }
 
-  async function executionApi(path, options = {}) {
+  async function executionApi(path, options = {}, timeoutMs = 0) {
     const requestDate = dateInput.value;
     const writing = options.method && options.method !== 'GET';
-    const timing = writing && (/\/(tasks\/start|labels\/start|stop|quick-corrections|time-corrections|auto-stop)$/.test(path) || (options.method === 'PUT' && path.endsWith(`/segments/${executionState?.active_segment?.id}`)));
-    if (timing && timingPending) throw new Error('正在处理当前计时操作，请稍候。');
+    const stopping = writing && (path.endsWith('/stop') || path.endsWith('/pause'));
+    const timing = writing && (/\/(tasks\/start|labels\/start|pause|resume|stop|quick-corrections|time-corrections|auto-stop)$/.test(path) || (options.method === 'PUT' && path.endsWith(`/segments/${executionState?.active_segment?.id}`)));
+    if (timing && (timingPending || (stopAttempt && !stopping))) throw new Error('请先核对当前计时。');
     if (timing) {
       operationUnconfirmed = false;
       timingPending = true;
@@ -475,34 +555,44 @@ if (page === 'execute' || $('#execution-overlay')) {
           ? '保存修改'
           : (path.endsWith('/quick-corrections') || path.endsWith('/time-corrections'))
             ? '修正时间'
-            : path.endsWith('/stop')
-              ? '停止'
-              : executionState?.active_segment
-                ? '切换'
-                : '开始';
+            : path.endsWith('/pause')
+              ? '暂停'
+              : path.endsWith('/resume')
+                ? '继续'
+                : path.endsWith('/stop')
+                  ? '停止'
+                  : executionState?.active_segment
+                    ? '切换'
+                    : '开始';
       $('#execute-operation-feedback').hidden = true;
       updateTimingControls();
+      if (stopping) updateClockDigits();
     }
     if (writing) {
       executionWrites++;
       executionRevision++;
       $('#execute-record-status').textContent = timing ? `正在${timingAction}，等待服务器确认…` : '正在保存…';
     }
+    const controller = timeoutMs ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
-      const result = await api(path, options);
+      const result = await api(path, controller ? { ...options, signal: controller.signal } : options);
       if (result && typeof result === 'object') receivedTimes.set(result, performance.now());
       if (writing && recordsOnly) {
         setTimeout(() => document.dispatchEvent(new CustomEvent('execution-records-changed', { detail: { date: requestDate } })), 0);
       }
       return result;
     } catch (error) {
-      if (writing) $('#execute-record-status').textContent = '这次操作未确认保存，请重试；原有记录保留。';
-      if (timing) {
+      if (writing) $('#execute-record-status').textContent = stopping
+        ? (path.endsWith('/pause') ? '正在核对暂停结果…' : '正在核对停止结果…')
+        : '这次操作未确认保存，请重试；原有记录保留。';
+      if (timing && !stopping) {
         operationUnconfirmed = true;
-        showExecutionError(`${error.message}；这次操作未确认，当前仍显示上次确认的计时。可先核对记录再重试。`);
+        showExecutionError(error.status ? error.message : '计时操作尚未确认，请联网后核对记录。');
       }
       throw error;
     } finally {
+      clearTimeout(timeout);
       if (writing) {
         executionWrites--;
         executionRevision++;
@@ -514,22 +604,52 @@ if (page === 'execute' || $('#execution-overlay')) {
     }
   }
 
+  function parseShanghaiTime(value) {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === 'number') return value;
+    const raw = String(value || '').trim();
+    if (!raw) return NaN;
+    const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+    return new Date(hasZone ? raw : `${raw}+08:00`).getTime();
+  }
+
+  function formatShanghaiDateTimeInput(value) {
+    const ms = parseShanghaiTime(value);
+    if (!Number.isFinite(ms)) return '';
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date(ms)).map(part => [part.type, part.value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
+  }
+
+  function formatShanghaiClock(value) {
+    const ms = parseShanghaiTime(value);
+    if (!Number.isFinite(ms)) return '';
+    return new Date(ms).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  }
+
   const autoDialog = $('#auto-stop-dialog');
   const autoTime = $('#auto-stop-time');
   const autoError = $('#auto-stop-error');
   let autoStopSegment = null;
   let autoStopDate = null;
 
-  const localDateTime = value => {
-    const d = new Date(value);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-  };
+  const localDateTime = value => formatShanghaiDateTimeInput(value);
 
   function previewAutoStop() {
-    const due = new Date(autoTime.value);
-    const seconds = (due - Date.now()) / 1000;
+    const dueMs = parseShanghaiTime(autoTime.value);
+    const seconds = (dueMs - Date.now()) / 1000;
     $('#auto-stop-preview').textContent = Number.isFinite(seconds) && seconds > 0
-      ? `将在 ${due.toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 停止并保存。`
+      ? `将在 ${new Date(dueMs).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 停止并保存。`
       : '请选择未来24小时内的停止时刻。';
     $$('[data-auto-minutes]', autoDialog).forEach(b => {
       b.setAttribute('aria-pressed', String(Number(b.dataset.autoMinutes) === $('#auto-stop-minutes').valueAsNumber));
@@ -579,13 +699,14 @@ if (page === 'execute' || $('#execution-overlay')) {
       autoError.hidden = false;
       return;
     }
-    const due = cancel ? null : new Date(autoTime.value);
-    const delta = due ? due - Date.now() : 0;
-    if (due && (!Number.isFinite(delta) || delta <= 0 || delta > 86400000)) {
+    const dueMs = cancel ? null : parseShanghaiTime(autoTime.value);
+    const delta = dueMs !== null ? dueMs - Date.now() : 0;
+    if (dueMs !== null && (!Number.isFinite(delta) || delta <= 0 || delta > 86400000)) {
       autoError.textContent = '请选择未来24小时内的停止时间。';
       autoError.hidden = false;
       return;
     }
+    const dueIso = dueMs === null ? null : `${formatShanghaiDateTimeInput(dueMs)}+08:00`;
     autoStopBusy = true;
     autoError.hidden = true;
     const controls = [...autoDialog.querySelectorAll('button,input')];
@@ -593,7 +714,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     try {
       const result = await executionApi(`/api/daily-execution/${autoStopDate}/auto-stop`, {
         method: 'PUT',
-        body: JSON.stringify({ segment_id: autoStopSegment, due_at: due?.toISOString() || null }),
+        body: JSON.stringify({ segment_id: autoStopSegment, due_at: dueIso }),
       });
       autoDialog.close();
       renderExecutionState(result);
@@ -618,18 +739,52 @@ if (page === 'execute' || $('#execution-overlay')) {
     if ($('#auto-stop-open').getClientRects().length) $('#auto-stop-open').focus({ preventScroll: true });
   });
 
+  function executionClockNow() {
+    return stopAttempt?.at ?? performance.now();
+  }
+
+  function clockLimit(active) {
+    return active?.auto_stop_at ? Math.max(0, (parseShanghaiTime(active.auto_stop_at) - parseShanghaiTime(active.started_at)) / 1000) : Infinity;
+  }
+
+  function elapsedClockSeconds(now) {
+    return clockActive ? Math.max(0, Math.floor(clockSeconds + (now - clockReceivedAt) / 1000)) : 0;
+  }
+
+  function activeGroupSegmentCount(result) {
+    const active = result?.active_segment;
+    if (!active?.focus_group_id || active.segment_kind !== 'effective') return 0;
+    const groupSegments = (result.segments || [])
+      .filter(seg => seg.focus_group_id === active.focus_group_id && seg.segment_kind === 'effective')
+      .sort((a, b) => parseShanghaiTime(a.started_at) - parseShanghaiTime(b.started_at));
+    let pauseCount = 0;
+    for (let i = 0; i < groupSegments.length; i += 1) {
+      if (groupSegments[i].id === active.id) break;
+      if (groupSegments[i].stop_reason === 'paused') pauseCount += 1;
+    }
+    return pauseCount > 0 ? pauseCount + 1 : 0;
+  }
+
   function updateClockDigits() {
     if (document.hidden) return;
     const active = executionState?.active_segment;
-    const limit = active?.auto_stop_at ? Math.max(0, (new Date(active.auto_stop_at) - new Date(active.started_at)) / 1000) : Infinity;
-    const seconds = clockActive ? Math.min(limit, Math.max(0, Math.floor(clockSeconds + (performance.now() - clockReceivedAt) / 1000))) : 0;
-    if (clockActive && active?.auto_stop_at && seconds >= limit) {
-      syncLiveExecution();
+    const paused = !active ? executionState?.paused_focus || null : null;
+    if (active) {
+      const limit = clockLimit(active);
+      const seconds = Math.min(limit, elapsedClockSeconds(executionClockNow()));
+      if (!stopAttempt && clockActive && seconds >= limit) {
+        syncLiveExecution();
+      }
+      const text = formatClockSeconds(clockPreviousFocusSeconds + (active.focus_group_id && active.included === false ? 0 : seconds));
+      $('#execute-clock').textContent = text;
+      $('#execution-mini-clock').textContent = text;
+    } else if (paused) {
+      $('#execute-clock').textContent = formatClockSeconds(paused.group_effective_seconds);
+      $('#execution-mini-clock').textContent = '00:00:00';
+    } else {
+      $('#execute-clock').textContent = '00:00:00';
+      $('#execution-mini-clock').textContent = '00:00:00';
     }
-    $('#execute-clock').textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-      .map(value => String(value).padStart(2, '0'))
-      .join(':');
-    $('#execution-mini-clock').textContent = $('#execute-clock').textContent;
     updateGoalProgress();
     chronology.tick();
   }
@@ -665,37 +820,50 @@ if (page === 'execute' || $('#execution-overlay')) {
   function updateGoalProgress() {
     const result = clockSource;
     const active = result?.active_segment;
-    const task = result?.tasks?.find(item => String(item.id) === String(active?.task_id ?? selectedTaskId)) || result?.tasks?.[0];
+    const paused = !active ? result?.paused_focus || null : null;
+    const task = result?.tasks?.find(item => String(item.id) === String(active?.task_id ?? paused?.task_id ?? selectedTaskId)) || result?.tasks?.[0];
     const root = $('#execute-goal-progress');
     root.hidden = !task;
     if (!task) return;
     const board = result.task_execution_board?.find(item => item.task_id === task.id);
     const advancing = Boolean(active && active.task_id === task.id && active.segment_kind === 'effective' && active.included !== false);
-    const deadlineRemaining = active?.auto_stop_at
-      ? Math.max(0, (new Date(active.auto_stop_at) - new Date(active.started_at)) / 1000 - clockSeconds)
-      : Infinity;
-    const elapsed = advancing ? Math.min(deadlineRemaining, Math.max(0, (performance.now() - clockReceivedAt) / 1000)) : 0;
+    const deadlineRemaining = Math.max(0, clockLimit(active) - clockSeconds);
+    const elapsed = advancing ? Math.min(deadlineRemaining, Math.max(0, (executionClockNow() - clockReceivedAt) / 1000)) : 0;
     const seconds = Math.max(0, Number(board?.effective_seconds || 0) + elapsed);
     const target = Math.max(0, Number(task.estimated_minutes || 0) * 60);
     const ratio = target ? Math.min(1, seconds / target) : 0;
     const minutes = seconds > 0 && seconds < 60 ? '小于1' : String(Math.floor(seconds / 60));
-    $('#execute-goal-label').textContent = `今日${task.title} · 有效 ${minutes}${target ? ` / ${task.estimated_minutes}` : ''} 分`;
+    const nameNode = $('#execute-project-name');
+    const metricNode = $('#execute-goal-metric');
+    if (nameNode) nameNode.textContent = task.title;
+    if (metricNode) metricNode.textContent = `有效 ${minutes}${target ? ` / ${task.estimated_minutes}` : ''} 分`;
+    const switcher = $('#execute-project-switcher');
+    if (switcher) switcher.setAttribute('aria-label', `切换项目，当前为${task.title}`);
     $('#execute-goal-status').textContent = !target ? '未设目标' : ratio >= 1 ? '已达目标' : `${Math.floor(ratio * 100)}%`;
     root.dataset.stage = ratio >= 1 ? 'complete' : ratio >= 0.8 ? 'near' : ratio >= 0.5 ? 'middle' : 'early';
-    root.classList.toggle('is-running', advancing && !syncFailed && !document.hidden);
-    $('#execute-goal-activity').textContent = syncFailed
-      ? '等待同步'
-      : !active
-        ? '已停止'
-        : active.included === false
-          ? '当前段未计入有效'
-          : advancing
-            ? '有效计时中'
-            : active.time_category === 'distraction' || (!active.time_category && active.segment_kind === 'counted_label')
-              ? '分心中 · 进度保留'
-              : active.time_category === 'external'
-                ? '外部打断中 · 进度保留'
-                : '休息／事务中 · 进度保留';
+    const isPausedTask = Boolean(paused && paused.task_id === task.id);
+    root.classList.toggle('is-running', advancing && !stopAttempt && !syncFailed && !document.hidden);
+    root.classList.toggle('is-paused', isPausedTask && !stopAttempt && !syncFailed);
+    const activeGroupCount = advancing ? activeGroupSegmentCount(result) : 0;
+    $('#execute-goal-activity').textContent = stopAttempt
+      ? (stopAttempt.action === 'pause'
+        ? (timingPending ? '等待暂停确认' : '暂停待核对')
+        : (timingPending ? '等待停止确认' : '停止待核对'))
+      : syncFailed
+        ? '等待同步'
+        : isPausedTask
+          ? (paused.segment_count > 1 ? `已暂停 · 本轮 ${paused.segment_count} 段` : '已暂停')
+          : !active
+            ? '已停止'
+            : active.included === false
+              ? '当前段未计入有效'
+              : advancing
+                ? (activeGroupCount > 1 ? `有效计时中 · 续接第 ${activeGroupCount} 段` : '有效计时中')
+                : active.time_category === 'distraction' || (!active.time_category && active.segment_kind === 'counted_label')
+                  ? '分心中 · 进度保留'
+                  : active.time_category === 'external'
+                    ? '外部打断中 · 进度保留'
+                    : '休息／事务中 · 进度保留';
     $('#execute-goal-remaining').textContent = !target
       ? ''
       : ratio < 1
@@ -716,7 +884,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     state: () => executionState,
     date: () => dateInput.value,
     settings: () => settings,
-    pending: () => timingPending || segmentEditBusy || autoStopBusy,
+    pending: () => timingBlocked() || segmentEditBusy || autoStopBusy,
     setBusy: value => { quickCorrectionBusy = value; updateTimingControls(); },
     request: executionApi,
     render: renderExecutionState,
@@ -725,42 +893,66 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   function renderLiveExecution(result) {
     const active = result?.active_segment;
+    const paused = !active ? result?.paused_focus || null : null;
     const previous = clockSource?.active_segment;
     if (previous?.auto_stop_at && !active && result?.segments?.some(s => s.id === previous.id && s.stopped_automatically)) {
       toast('已按设定时间自动停止，记录已保存');
     } else if (previous?.auto_stop_at && active && active.id !== previous.id && !active.auto_stop_at) {
       toast('已切换计时，原自动停止设置已取消');
     }
-    $('#auto-stop-open').hidden = !active || recordsOnly || historyView;
-    $('#auto-stop-open').disabled = timingPending;
-    $('#auto-stop-caption').textContent = active?.auto_stop_at
-      ? `${new Date(active.auto_stop_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 自动停止 · 可修改`
-      : '设置自动停止';
+    if (active?.task_id) {
+      selectedTaskId = active.task_id;
+      explicitlySelectedTaskId = active.task_id;
+    } else if (paused?.task_id) {
+      selectedTaskId = paused.task_id;
+      explicitlySelectedTaskId = paused.task_id;
+    }
+    currentPanel.classList.toggle('is-paused', Boolean(paused));
+    const autoStopOpen = $('#auto-stop-open');
+    const deadline = active?.auto_stop_at ? formatShanghaiClock(active.auto_stop_at) : '';
+    autoStopOpen.hidden = recordsOnly || historyView;
+    autoStopOpen.classList.toggle('has-deadline', Boolean(deadline));
+    autoStopOpen.title = deadline ? `${deadline} 自动停止，可修改` : '设置自动停止';
+    autoStopOpen.setAttribute('aria-label', autoStopOpen.title);
+    $('#auto-stop-caption').textContent = deadline || '自动停止';
     if (clockSource !== result) {
       clockSource = result;
       clockActive = Boolean(active);
       clockSeconds = Number(active?.seconds || 0);
+      clockPreviousFocusSeconds = active?.focus_group_id
+        ? (result.segments || []).reduce((total, segment) => {
+          if (segment.id === active.id || segment.focus_group_id !== active.focus_group_id
+            || segment.segment_kind !== 'effective' || !segment.included) return total;
+          return total + segment.seconds;
+        }, 0)
+        : 0;
       clockReceivedAt = receivedTimes.get(result) ?? performance.now();
     }
     $('#execute-active-badge').innerHTML = active
       ? `<span class="execution-current-title">${active.segment_kind === 'effective' ? '正在做：' : '正在切到：'}${esc(active.task_title)}</span>${active.label_name ? `<span class="execution-current-label"> / ${esc(active.label_name)}</span>` : ''}`
-      : '当前空闲';
+      : paused
+        ? `<span class="execution-current-title">已暂停：${esc(paused.task_title)}</span>${paused.label_name ? `<span class="execution-current-label"> / ${esc(paused.label_name)}</span>` : ''}`
+        : '当前空闲';
     $('#execute-active-badge').title = $('#execute-active-badge').textContent;
-    $('#execute-clock-caption').textContent = active ? '本段已进行' : '选择任务开始';
+    const clockCaption = active?.focus_group_id || paused ? '本轮专注已累计' : active ? '本段已进行' : '选择任务开始';
+    $('#execute-clock-caption').textContent = clockCaption;
+    $('#execute-clock').setAttribute('aria-label', clockCaption);
     updateTimingControls();
     $('#execute-record-status').textContent = syncFailed
       ? '暂时无法同步；显示的是上次确认的状态，请检查网络。'
       : active
         ? '开始时间已保存，停止后更新本段时长。'
-        : result?.has_execution
-          ? '学习记录已保存，无需另外提交。'
-          : '还没有学习记录，开始后自动记录。';
+        : paused
+          ? '本轮专注已暂停，暂停期间留白，点开始可无缝续接。'
+          : result?.has_execution
+            ? '学习记录已保存，无需另外提交。'
+            : '还没有学习记录，开始后自动记录。';
     $('#execute-review-status').textContent = result?.has_review ? '复盘已保存' : '复盘待填写';
     const reminder = active?.reminder;
     const notice = $('#execute-reminder-status');
     notice.hidden = !reminder;
     if (reminder) {
-      const due = new Date(reminder.due_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      const due = formatShanghaiClock(reminder.due_at);
       notice.textContent = reminder.status === 'pending'
         ? `${notificationState?.preview ? '预览演示' : '到点提醒'} · ${due}；计时不会自动停止。`
         : reminder.status === 'sent'
@@ -773,17 +965,21 @@ if (page === 'execute' || $('#execution-overlay')) {
   }
 
   async function syncLiveExecution({ clearOperationError = false } = {}) {
-    if (document.hidden || !executionState || executionWrites || liveSyncPending) return;
+    if (document.hidden || !executionState || executionWrites || liveSyncRevision === executionRevision) return;
     if (recordsOnly && !controlsExpanded) return;
     const target = dateInput.value;
     const revision = executionRevision;
     const sequence = executionLoadSequence;
-    liveSyncPending = true;
+    liveSyncRevision = revision;
+    const retry = $('#execute-sync-retry');
+    retry.disabled = true;
     try {
-      const result = await executionApi(`/api/daily-execution/${target}`);
+      const result = await executionApi(`/api/daily-execution/${target}`, {}, confirmationTimeout);
       if (document.hidden || target !== dateInput.value || revision !== executionRevision || sequence !== executionLoadSequence || executionWrites) return;
       syncFailed = false;
-      if (!operationUnconfirmed || clearOperationError) {
+      const attempt = stopAttempt;
+      stopAttempt = null;
+      if (attempt || !operationUnconfirmed || clearOperationError) {
         operationUnconfirmed = false;
         $('#execute-operation-feedback').hidden = true;
       }
@@ -795,6 +991,37 @@ if (page === 'execute' || $('#execution-overlay')) {
         renderExecutionSubmitList();
       }
       chronology.update(result, receivedTimes.get(result));
+      if (attempt) {
+        if (attempt.action === 'stop-paused') {
+          const stillRunningSame = result.active_segment?.focus_group_id === attempt.focusGroupId;
+          const stillPausedSame = Boolean(
+            result.paused_focus
+            && (result.paused_focus.focus_group_id === attempt.focusGroupId
+              || result.paused_focus.paused_segment_id === attempt.pausedSegmentId)
+          );
+          if (stillRunningSame) {
+            toast('本轮专注已在其他页面继续计时');
+          } else if (stillPausedSame) {
+            showExecutionError(
+              result.paused_focus.paused_segment_id !== attempt.pausedSegmentId
+                ? '本轮专注已在其他页面续接并重新暂停，请确认后再结束。'
+                : '本轮专注仍处于暂停状态，可以再次点击停止结束。'
+            );
+          } else {
+            explicitlySelectedTaskId = null;
+            if (!pinnedControls() && !recordsPageOpen) closeExecutionControls();
+            toast('本轮专注已结束');
+          }
+        } else {
+          const segment = result.segments.find(item => item.id === attempt.segmentId);
+          if (segment?.ended_at) {
+            if (attempt.action === 'stop') explicitlySelectedTaskId = null;
+            if (attempt.action !== 'pause' || !result.paused_focus) toast('本段计时已停止');
+          } else {
+            showExecutionError(segment ? `计时仍在进行，可以再次${attempt.action === 'pause' ? '暂停' : '停止'}。` : '未找到刚才的计时，请核对时间轴。');
+          }
+        }
+      }
       if (!recordsOnly) {
         const runnable = result.plan && ['approved', 'submitted'].includes(result.plan.status);
         const submitPanel = $('#execute-submit-panel');
@@ -807,10 +1034,14 @@ if (page === 'execute' || $('#execution-overlay')) {
       if (target === dateInput.value && revision === executionRevision && sequence === executionLoadSequence) {
         syncFailed = true;
         renderLiveExecution(executionState);
-        showExecutionError('暂时无法同步，当前显示上次确认的记录。请检查网络后重新核对。');
+        if (stopAttempt) showExecutionError(stopAttempt.action === 'pause' ? '暂停尚未确认，请联网后核对记录。' : '停止尚未确认，请联网后核对记录。');
+        else if (!operationUnconfirmed) showExecutionError('暂时无法同步，请检查网络后重新核对。');
       }
     } finally {
-      liveSyncPending = false;
+      if (liveSyncRevision === revision) {
+        liveSyncRevision = null;
+        retry.disabled = false;
+      }
     }
   }
 
@@ -977,6 +1208,8 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   async function startEffectiveTask(taskId, successMessage = '已开始记录有效时间', labelId = selectedEffectiveLabelId(taskId)) {
     selectedTaskId = taskId;
+    explicitlySelectedTaskId = taskId;
+    closeProjectMenu();
     executionUiState.expandedLabelBucket = null;
     rememberEffectiveLabelSelection(taskId, labelId || '');
     let duplicateChoice = null;
@@ -993,6 +1226,174 @@ if (page === 'execute' || $('#execution-overlay')) {
     if (recordsPageOpen) chronology.showRecords(false);
     openExecutionControls();
     toast(successMessage);
+  }
+
+  async function resumePausedFocus() {
+    const paused = executionState?.paused_focus;
+    if (!paused || timingBlocked()) return;
+    closeProjectMenu();
+    executionUiState.expandedLabelBucket = null;
+    let duplicateChoice = null;
+    if (isWordSegment(paused.task_id, paused.label_id) && executionState.duration_records?.length) {
+      duplicateChoice = await chooseVocabularySource();
+      if (!duplicateChoice) return;
+    }
+    executionState = await executionApi(`/api/daily-execution/${dateInput.value}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({
+        focus_group_id: paused.focus_group_id,
+        paused_segment_id: paused.paused_segment_id,
+        duplicate_choice: duplicateChoice,
+      }),
+    });
+    renderExecutionState(executionState);
+    if (recordsPageOpen) chronology.showRecords(false);
+    openExecutionControls();
+  }
+
+  function closeProjectMenu({ restoreFocus = false } = {}) {
+    if (!projectMenuOpen) return;
+    projectMenuOpen = false;
+    projectMenuBranchTaskId = null;
+    const menu = $('#execute-project-menu');
+    const trigger = $('#execute-project-switcher');
+    if (menu) menu.hidden = true;
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) {
+      const target = projectMenuPurpose === 'pick-to-start' ? $('#execute-play') : trigger;
+      target?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderProjectMenu() {
+    const menu = $('#execute-project-menu');
+    if (!menu || !executionState?.tasks?.length) return;
+    const tasks = executionState.tasks;
+    const active = executionState.active_segment;
+    const paused = !active ? executionState.paused_focus || null : null;
+    const currentId = active?.task_id ?? paused?.task_id ?? selectedTaskId ?? tasks[0]?.id;
+    const orderedTasks = [
+      ...tasks.filter(task => !task.is_sub && Number(task.estimated_minutes) > 0),
+      ...tasks.filter(task => !task.is_sub && Number(task.estimated_minutes) === 0),
+      ...tasks.filter(task => task.is_sub),
+    ];
+
+    const branchTask = projectMenuBranchTaskId !== null
+      ? orderedTasks.find(task => String(task.id) === String(projectMenuBranchTaskId))
+      : null;
+
+    if (branchTask) {
+      const labels = effectiveLabelsForTask(branchTask.id);
+      menu.innerHTML = `<div class="execution-project-branch-head">
+          <button type="button" class="execution-project-branch-back" aria-label="返回项目列表">${uiIcon('back')}<span>${esc(branchTask.title)}</span></button>
+        </div>
+        <div class="execution-project-branch-list">${labels.map(label => `<button type="button" class="execution-project-sublabel-btn" data-menu-task-id="${branchTask.id}" data-menu-label-id="${esc(label.id)}">${esc(label.name)}</button>`).join('')}</div>
+        <button type="button" class="execution-project-branch-direct" data-menu-task-id="${branchTask.id}" data-menu-label-id="">直接开始</button>`;
+
+      $('.execution-project-branch-back', menu).onclick = event => {
+        event.stopPropagation();
+        const prevTaskId = branchTask.id;
+        projectMenuBranchTaskId = null;
+        renderProjectMenu();
+        requestAnimationFrame(() => {
+          const target = menu.querySelector(`.execution-project-option[data-menu-task-id="${prevTaskId}"]`) || menu.querySelector('.execution-project-option');
+          target?.scrollIntoView({ block: 'nearest' });
+          target?.focus({ preventScroll: true });
+        });
+      };
+      $$('.execution-project-sublabel-btn, .execution-project-branch-direct', menu).forEach(button => {
+        button.onclick = async event => {
+          event.stopPropagation();
+          if (timingBlocked()) return;
+          const taskId = Number(button.dataset.menuTaskId);
+          const labelId = button.dataset.menuLabelId || '';
+          const msg = labelId
+            ? `已开始${button.textContent.trim()}`
+            : projectMenuPurpose === 'pick-to-start'
+              ? '已开始记录有效时间'
+              : '已切换并开始计时';
+          try {
+            await startEffectiveTask(taskId, msg, labelId);
+          } catch (error) {
+            toast(error.message);
+          }
+        };
+      });
+    } else {
+      menu.innerHTML = `<div class="execution-project-menu-list">${orderedTasks.map(task => {
+        const isCurrent = String(task.id) === String(currentId);
+        const hasBranches = effectiveLabelsForTask(task.id).length > 0;
+        return `<button type="button" ${isCurrent ? 'aria-current="true"' : ''} class="execution-project-option ${isCurrent ? 'is-current' : ''}" data-menu-task-id="${task.id}" data-has-branches="${hasBranches}">
+          <span class="execution-project-option-title">${esc(task.title)}</span>
+          ${hasBranches ? `<span class="execution-project-option-arrow" aria-hidden="true">${uiIcon('next')}</span>` : ''}
+        </button>`;
+      }).join('')}</div>`;
+
+      $$('.execution-project-option', menu).forEach(button => {
+        button.onclick = async event => {
+          event.stopPropagation();
+          if (timingBlocked()) return;
+          const taskId = Number(button.dataset.menuTaskId);
+          if (button.dataset.hasBranches === 'true') {
+            projectMenuBranchTaskId = taskId;
+            renderProjectMenu();
+            requestAnimationFrame(() => {
+              const first = menu.querySelector('.execution-project-sublabel-btn') || menu.querySelector('.execution-project-branch-direct');
+              first?.scrollIntoView({ block: 'nearest' });
+              first?.focus({ preventScroll: true });
+            });
+            return;
+          }
+          const msg = projectMenuPurpose === 'pick-to-start' ? '已开始记录有效时间' : '已切换并开始计时';
+          try {
+            await startEffectiveTask(taskId, msg, '');
+          } catch (error) {
+            toast(error.message);
+          }
+        };
+      });
+    }
+
+    menu.onkeydown = event => {
+      if (event.key === 'ArrowLeft' && projectMenuBranchTaskId !== null) {
+        event.preventDefault();
+        $('.execution-project-branch-back', menu)?.click();
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = [...menu.querySelectorAll('button:not(:disabled)')];
+      if (!items.length) return;
+      event.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      const next = event.key === 'Home'
+        ? items[0]
+        : event.key === 'End'
+          ? items.at(-1)
+          : items[(idx + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+      next.focus();
+      next.scrollIntoView({ block: 'nearest' });
+    };
+  }
+
+  function openProjectMenu(purpose = 'switch') {
+    if (timingBlocked() || recordsOnly || historyView || !executionState?.tasks?.length) return;
+    closeEffectiveStartPicker();
+    closeExecutionLabelPicker();
+    projectMenuPurpose = purpose;
+    projectMenuBranchTaskId = null;
+    projectMenuOpen = true;
+    renderProjectMenu();
+    const menu = $('#execute-project-menu');
+    const trigger = $('#execute-project-switcher');
+    if (menu) menu.hidden = false;
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => {
+      const current = menu?.querySelector('.execution-project-option.is-current') || menu?.querySelector('.execution-project-option');
+      if (current) {
+        current.scrollIntoView({ block: 'nearest' });
+        current.focus({ preventScroll: true });
+      }
+    });
   }
 
   function segmentEditorHtml(segment, isDraft = false, editorState = null) {
@@ -1372,7 +1773,10 @@ if (page === 'execute' || $('#execution-overlay')) {
       card.setAttribute('aria-expanded', String(expanded));
       card.classList.toggle('selected', expanded);
     });
-    if (taskId !== null) selectedTaskId = taskId;
+    if (taskId !== null) {
+      selectedTaskId = taskId;
+      explicitlySelectedTaskId = taskId;
+    }
     updateGoalProgress();
   }
 
@@ -1426,6 +1830,7 @@ if (page === 'execute' || $('#execution-overlay')) {
         });
         card.classList.add('selected');
         selectedTaskId = taskId;
+        explicitlySelectedTaskId = taskId;
         const opening = executionUiState.effectivePickerTaskId !== taskId;
         closeEffectiveStartPicker();
         closeExecutionLabelPicker();
@@ -1727,6 +2132,9 @@ if (page === 'execute' || $('#execution-overlay')) {
   }
 
   document.addEventListener('click', event => {
+    if (projectMenuOpen && !event.target.closest('#execute-project-switcher, #execute-project-menu, #execute-play')) {
+      closeProjectMenu();
+    }
     if (!event.target.closest('#execute-mobile-toolbar')) closeExecutionLabelPicker();
     if (event.target.closest('.effective-label-dialog')) return;
     if (!event.target.closest('.execution-task-card')) {
@@ -1739,7 +2147,10 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-    if (executionUiState.effectivePickerTaskId !== null) {
+    if (projectMenuOpen) {
+      event.preventDefault();
+      closeProjectMenu({ restoreFocus: true });
+    } else if (executionUiState.effectivePickerTaskId !== null) {
       const id = executionUiState.effectivePickerTaskId;
       closeEffectiveStartPicker();
       $(`[data-execution-task-id="${id}"] .task-start-button`)?.focus({ preventScroll: true });
@@ -1858,6 +2269,12 @@ if (page === 'execute' || $('#execution-overlay')) {
     const retryBtn = $('#execute-load-retry');
     if (retryBtn) retryBtn.hidden = true;
     if (changingDate) {
+      if (stopAttempt) {
+        stopAttempt = null;
+        $('#execute-operation-feedback').hidden = true;
+      }
+      explicitlySelectedTaskId = null;
+      closeProjectMenu();
       executionState = null;
       renderLiveExecution(null);
       renderWordCounts();
@@ -2024,19 +2441,292 @@ if (page === 'execute' || $('#execution-overlay')) {
     button.onclick = () => button.closest('.record-form').classList.add('hidden');
   });
 
+  const projectSwitcherBtn = $('#execute-project-switcher');
+  if (projectSwitcherBtn) {
+    projectSwitcherBtn.onclick = event => {
+      event.stopPropagation();
+      if (timingBlocked() || recordsOnly || historyView) return;
+      if (projectMenuOpen && projectMenuPurpose === 'switch') {
+        closeProjectMenu();
+      } else {
+        openProjectMenu('switch');
+      }
+    };
+  }
+
+  const playButton = $('#execute-play');
+  if (playButton) {
+    playButton.onclick = async event => {
+      event.stopPropagation();
+      const active = executionState?.active_segment;
+      if (timingBlocked() || active || !executionState?.tasks?.length) return;
+      if (executionState.paused_focus) {
+        try {
+          await resumePausedFocus();
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      const explicitTask = explicitlySelectedTaskId !== null
+        ? executionState.tasks.find(task => String(task.id) === String(explicitlySelectedTaskId))
+        : null;
+      if (explicitTask) {
+        const labelId = selectedEffectiveLabelId(explicitTask.id) || latestEffectiveLabelIdForTask(explicitTask.id) || '';
+        try {
+          await startEffectiveTask(explicitTask.id, '已开始记录有效时间', labelId);
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (projectMenuOpen && projectMenuPurpose === 'pick-to-start') {
+        closeProjectMenu();
+      } else {
+        openProjectMenu('pick-to-start');
+      }
+    };
+  }
+
+  const pauseButton = $('#execute-pause');
+  if (pauseButton) {
+    pauseButton.onclick = async () => {
+      const active = executionState?.active_segment;
+      if (timingBlocked() || !active || active.segment_kind !== 'effective') return;
+      closeProjectMenu();
+      const target = dateInput.value;
+      const attempt = { at: performance.now(), segmentId: active.id, action: 'pause' };
+      stopAttempt = attempt;
+      try {
+        const result = await executionApi(`/api/daily-execution/${target}/pause`, {
+          method: 'POST',
+          body: JSON.stringify({
+            segment_id: active.id,
+            started_at: active.started_at,
+            elapsed_seconds: Math.min(clockLimit(active), elapsedClockSeconds(attempt.at)),
+          }),
+        }, confirmationTimeout);
+        if (stopAttempt !== attempt) return;
+        stopAttempt = null;
+        renderExecutionState(result);
+        if (!result.paused_focus) toast('已按设定时间自动停止，记录已保存');
+      } catch {
+        if (stopAttempt !== attempt) return;
+        updateClockDigits();
+        await syncLiveExecution();
+      }
+    };
+  }
+
   $('#execute-stop').onclick = async () => {
-    if (timingPending) return;
+    const active = executionState?.active_segment;
+    const paused = !active ? executionState?.paused_focus || null : null;
+    if (timingBlocked() || (!active && !paused)) return;
+    closeProjectMenu();
+    const target = dateInput.value;
+    if (!active && paused) {
+      const attempt = {
+        at: performance.now(),
+        action: 'stop-paused',
+        focusGroupId: paused.focus_group_id,
+        pausedSegmentId: paused.paused_segment_id,
+      };
+      stopAttempt = attempt;
+      try {
+        const result = await executionApi(`/api/daily-execution/${target}/stop`, {
+          method: 'POST',
+          body: JSON.stringify({
+            focus_group_id: paused.focus_group_id,
+            paused_segment_id: paused.paused_segment_id,
+          }),
+        }, confirmationTimeout);
+        if (stopAttempt !== attempt) return;
+        stopAttempt = null;
+        const stillRunningSame = result.active_segment?.focus_group_id === paused.focus_group_id;
+        const stillPausedSame = Boolean(
+          result.paused_focus
+          && (result.paused_focus.focus_group_id === paused.focus_group_id
+            || result.paused_focus.paused_segment_id === paused.paused_segment_id)
+        );
+        if (!stillRunningSame && !stillPausedSame) explicitlySelectedTaskId = null;
+        renderExecutionState(result);
+        if (stillRunningSame) {
+          toast('本轮专注已在其他页面继续计时');
+        } else if (stillPausedSame) {
+          showExecutionError(
+            result.paused_focus.paused_segment_id !== paused.paused_segment_id
+              ? '本轮专注已在其他页面续接并重新暂停，请确认后再结束。'
+              : '本轮专注尚未结束，请核对后重试。'
+          );
+        } else {
+          if (!pinnedControls() && !recordsPageOpen) closeExecutionControls();
+          toast('本轮专注已结束');
+        }
+      } catch {
+        if (stopAttempt !== attempt) return;
+        updateClockDigits();
+        await syncLiveExecution();
+      }
+      return;
+    }
+    const attempt = { at: performance.now(), segmentId: active.id, action: 'stop' };
+    stopAttempt = attempt;
     try {
-      executionState = await executionApi(`/api/daily-execution/${dateInput.value}/stop`, { method: 'POST' });
-      renderExecutionState(executionState);
-      $('#execute-operation-feedback').hidden = true;
-      toast('已停止当前计时');
-    } catch (error) {
-      toast(error.message);
+      const result = await executionApi(`/api/daily-execution/${target}/stop`, {
+        method: 'POST',
+        body: JSON.stringify({
+          segment_id: active.id,
+          started_at: active.started_at,
+          elapsed_seconds: Math.min(clockLimit(active), elapsedClockSeconds(attempt.at)),
+        }),
+      }, confirmationTimeout);
+      if (stopAttempt !== attempt) return;
+      stopAttempt = null;
+      explicitlySelectedTaskId = null;
+      renderExecutionState(result);
+      toast('本段计时已停止');
+    } catch {
+      if (stopAttempt !== attempt) return;
+      updateClockDigits();
+      await syncLiveExecution();
     }
   };
 
   $('#execution-mini-stop').onclick = () => $('#execute-stop').click();
+
+  const routeProjectDialog = $('#route-project-dialog');
+  const routeProjectForm = $('#route-project-form');
+  const routeProjectError = $('#route-project-error');
+  const routeProjectHint = $('#route-project-route-hint');
+  const routeProjectOpenBtn = $('#route-project-open');
+
+  function setRouteProjectBusy(value) {
+    routeProjectBusy = value;
+    if (routeProjectForm) {
+      $$('input, select, button', routeProjectForm).forEach(node => { node.disabled = value; });
+      const submitBtn = $('#route-project-submit');
+      if (submitBtn) submitBtn.textContent = value ? '保存中…' : '保存并加入今日';
+    }
+    updateTimingControls();
+  }
+
+  function openRouteProjectDialog() {
+    if (!routeProjectDialog || !routeProjectForm || routeProjectBusy || timingBlocked() || !executionState?.plan) return;
+    closeProjectMenu();
+    closeEffectiveStartPicker();
+    closeExecutionLabelPicker();
+    routeProjectForm.reset();
+    routeProjectRequestId = generateRequestId();
+    routeProjectError.hidden = true;
+    routeProjectError.textContent = '';
+    const mainCount = (settings?.main_project_categories || []).length;
+    const mainFull = mainCount >= 11;
+    const mainRadio = routeProjectForm.querySelector('input[name="route"][value="main"]');
+    const subRadio = routeProjectForm.querySelector('input[name="route"][value="sub"]');
+    if (mainRadio && subRadio) {
+      mainRadio.disabled = mainFull;
+      mainRadio.checked = !mainFull;
+      subRadio.checked = mainFull;
+    }
+    if (routeProjectHint) {
+      routeProjectHint.hidden = !mainFull;
+      routeProjectHint.textContent = mainFull ? '主航线已满 11 项，新建项目将归入副航线。' : '';
+    }
+    routeProjectDialog.showModal();
+    $('#route-project-name')?.focus();
+  }
+
+  if (routeProjectOpenBtn && routeProjectDialog && routeProjectForm) {
+    let routeProjectComposing = false;
+    routeProjectForm.addEventListener('compositionstart', () => { routeProjectComposing = true; });
+    routeProjectForm.addEventListener('compositionend', () => { routeProjectComposing = false; });
+    routeProjectForm.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (routeProjectComposing || event.isComposing)) {
+        event.preventDefault();
+      }
+    });
+    routeProjectOpenBtn.onclick = openRouteProjectDialog;
+    const closeRouteDialog = () => { if (!routeProjectBusy) routeProjectDialog.close(); };
+    $('#route-project-close').onclick = closeRouteDialog;
+    $('#route-project-cancel').onclick = closeRouteDialog;
+    routeProjectDialog.addEventListener('cancel', event => { if (routeProjectBusy) event.preventDefault(); });
+    routeProjectDialog.addEventListener('keydown', event => event.stopPropagation());
+    bindDialogBackdropClose(routeProjectDialog, () => routeProjectBusy);
+    routeProjectDialog.addEventListener('close', () => {
+      routeProjectComposing = false;
+      routeProjectOpenBtn?.focus({ preventScroll: true });
+    });
+    routeProjectForm.onsubmit = async event => {
+      event.preventDefault();
+      if (routeProjectBusy || routeProjectComposing) return;
+      routeProjectError.hidden = true;
+      const titleInput = $('#route-project-name');
+      const minutesInput = $('#route-project-minutes');
+      const kindSelect = $('#route-project-kind');
+      const title = titleInput.value.trim();
+      if (!title) {
+        routeProjectError.textContent = '请输入项目名称。';
+        routeProjectError.hidden = false;
+        titleInput.focus();
+        return;
+      }
+      if (minutesInput.validity?.badInput) {
+        routeProjectError.textContent = '默认目标分钟请填写 0～720 的整数，或留空按 0。';
+        routeProjectError.hidden = false;
+        minutesInput.focus();
+        return;
+      }
+      const rawMinutes = minutesInput.value.trim();
+      const defaultMinutes = rawMinutes === '' ? 0 : Number(rawMinutes);
+      if (!Number.isInteger(defaultMinutes) || defaultMinutes < 0 || defaultMinutes > 720) {
+        routeProjectError.textContent = '默认目标分钟请填写 0～720 的整数，或留空按 0。';
+        routeProjectError.hidden = false;
+        minutesInput.focus();
+        return;
+      }
+      const route = routeProjectForm.querySelector('input[name="route"]:checked')?.value || 'main';
+      const kind = kindSelect.value || 'daily_goal';
+      const targetDate = dateInput.value;
+      const requestId = routeProjectRequestId || generateRequestId();
+      routeProjectRequestId = requestId;
+      setRouteProjectBusy(true);
+      try {
+        const result = await executionApi(`/api/daily-plans/${targetDate}/route-projects`, {
+          method: 'POST',
+          body: JSON.stringify({
+            request_id: requestId,
+            title,
+            default_minutes: defaultMinutes,
+            route,
+            kind,
+          }),
+        });
+        if (result.settings) setSettings(result.settings);
+        if (result.task) {
+          selectedTaskId = result.task.id;
+          explicitlySelectedTaskId = result.task.id;
+          if (result.task.is_sub) executionUiState.collapsedSub = false;
+          else if (Number(result.task.estimated_minutes) === 0) executionUiState.collapsedZeroMain = false;
+        }
+        if (result.execution) renderExecutionState(result.execution);
+        routeProjectDialog.close();
+        toast(`已新建「${result.task?.title || title}」并加入今日航线`);
+        if (result.task?.id) {
+          requestAnimationFrame(() => {
+            $(`[data-execution-task-id="${result.task.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        }
+      } catch (error) {
+        routeProjectError.textContent = error.message;
+        routeProjectError.hidden = false;
+      } finally {
+        setRouteProjectBusy(false);
+        const mainFull = (settings?.main_project_categories || []).length >= 11;
+        const mainRadio = routeProjectForm.querySelector('input[name="route"][value="main"]');
+        if (mainRadio) mainRadio.disabled = mainFull;
+      }
+    };
+  }
 
   if (!recordsOnly) {
     const zeroToggle = $('#execute-submit-zero-toggle');

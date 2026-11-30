@@ -343,6 +343,7 @@ if (page === 'settings') {
           execution_labels: settingsState.execution_labels,
           effective_labels_by_category: settingsState.effective_labels_by_category,
           deleted_effective_label_ids: settingsState.deleted_effective_label_ids || {},
+          ...(Number.isInteger(settingsState.settings_version) ? { settings_version: settingsState.settings_version } : {}),
         }),
       });
       setSettings(saved);

@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.routers.deps import begin_immediate, db_session
-from app.schemas import CarryoverResolution, DraftRequest, PlanUpdate, TaskDraft, TaskUpdate
+from app.schemas import CarryoverResolution, DraftRequest, PlanUpdate, RouteProjectInput, TaskDraft, TaskUpdate
 from app.services.catalog import MAX_DAILY_TASKS, default_task_type_for
 from app.services.clock import now_iso, today_iso
 from app.services.daily_reset import restore_snapshot, save_reset_snapshot, snapshot_metadata
 from app.services.execution_engine import (
+    build_execution_payload,
     check_segment_overlap,
+    ensure_recordable_plan,
     get_active_execution_segment,
     get_plan_row,
     insert_tasks,
@@ -24,8 +27,10 @@ from app.services.execution_engine import (
 from app.services.settings_store import (
     apply_draft_main_minutes,
     configure_main_projects,
+    draft_custom_sub_projects,
     get_settings,
     main_project_categories,
+    store_settings,
 )
 from app.services.task_rules import build_rule_plan, validate_ai_tasks
 
@@ -52,6 +57,11 @@ def _validate_plan_tasks_for_update(tasks: list[TaskDraft], available_minutes: i
         raise HTTPException(422, "任务数量不合规")
     if not validate_ai_tasks(tasks, available_minutes, required_main_categories=set()):
         raise HTTPException(422, "任务数量、时长或类别不合规")
+
+
+def _ensure_durable_project_capacity(project_count: int) -> None:
+    if project_count > MAX_DAILY_TASKS:
+        raise HTTPException(422, f"已保存的主航线和自定义副航线项目最多共 {MAX_DAILY_TASKS} 项，请先减少项目")
 
 
 def _clear_daily_data(connection, plan_date: str) -> dict:
@@ -111,16 +121,14 @@ def create_draft(payload: DraftRequest, request: Request):
             raise HTTPException(409, "当日计划已经确认或提交")
         _capture_unfinished(connection, day)
         settings = get_settings(connection)
+        custom_sub_projects = draft_custom_sub_projects(settings)
+        _ensure_durable_project_capacity(len(settings["main_project_categories"]) + len(custom_sub_projects))
         tasks = configure_main_projects(rule_plan.tasks, settings)
         tasks = [
             task.model_copy(update={"title": settings["task_titles"].get(task.category, task.title)})
             for task in tasks
         ]
         tasks = apply_draft_main_minutes(tasks, settings)
-        tasks = [
-            task.model_copy(update={"estimated_minutes": payload.target_minutes.get(task.category, task.estimated_minutes)})
-            for task in tasks
-        ]
         scheduled = [
             dict(row)
             for row in connection.execute(
@@ -129,6 +137,17 @@ def create_draft(payload: DraftRequest, request: Request):
                     (resolution='split' AND (target_date=? OR target_date IS NULL)))""",
                 (day, day),
             ).fetchall()
+        ]
+        main_tasks = [task for task in tasks if not task.is_sub]
+        fallback_sub_tasks = [task for task in tasks if task.is_sub]
+        durable_tasks = main_tasks + custom_sub_projects
+        remaining = MAX_DAILY_TASKS - len(durable_tasks) - len(scheduled)
+        if remaining < 0:
+            raise HTTPException(422, f"当天最多 {MAX_DAILY_TASKS} 项活动，请减少已保存的项目或调整待审项")
+        tasks = durable_tasks + fallback_sub_tasks[:remaining]
+        tasks = [
+            task.model_copy(update={"estimated_minutes": payload.target_minutes.get(task.category, task.estimated_minutes)})
+            for task in tasks
         ]
         for item in scheduled:
             tasks.append(
@@ -143,14 +162,16 @@ def create_draft(payload: DraftRequest, request: Request):
                     task_type="todo",
                 )
             )
-        if len(tasks) > MAX_DAILY_TASKS:
-            raise HTTPException(422, f"当天最多{MAX_DAILY_TASKS}项活动，请减少主项目或先处理待审项")
-
     # 外部 AI 调用放在数据库连接之外，防止长达数十秒的网络请求阻塞 SQLite 连接与并发操作
     planner = getattr(request.app.state, "ai_planner", None)
     if planner is not None:
         result = planner.generate(checkin, tasks)
-        tasks = result.tasks
+        custom_kinds = {category: defaults["kind"] for category, defaults in settings["custom_project_defaults"].items()}
+        tasks = [
+            task.model_copy(update={"task_type": custom_kinds[task.category]})
+            if task.category in custom_kinds and task.source != "carryover" else task
+            for task in result.tasks
+        ]
         degraded_reason = result.degraded_reason
 
     with db_session(request) as connection:
@@ -180,6 +201,77 @@ def create_draft(payload: DraftRequest, request: Request):
                 [(item["id"],) for item in scheduled],
             )
         return serialize_plan(connection, day)
+
+
+def _route_project_result(connection, day: str, category: str, task) -> dict:
+    return {
+        "category": category,
+        "task": serialize_task_row(task),
+        "settings": get_settings(connection),
+        "execution": build_execution_payload(connection, day),
+    }
+
+
+@router.post("/daily-plans/{plan_date}/route-projects", status_code=201)
+def create_route_project(plan_date: date, payload: RouteProjectInput, request: Request, response: Response):
+    day = plan_date.isoformat()
+    request_id = str(payload.request_id) if payload.request_id else None
+    signature = payload.model_dump_json(exclude={"request_id"})
+    with db_session(request) as connection:
+        begin_immediate(connection)
+        previous = connection.execute(
+            "SELECT * FROM route_project_requests WHERE request_id=?", (request_id,),
+        ).fetchone() if request_id else None
+        if previous:
+            if previous["plan_date"] != day or previous["request_json"] != signature:
+                raise HTTPException(409, "这个请求已用于其他航线项目")
+            task = connection.execute(
+                """SELECT t.* FROM tasks t JOIN plans p ON p.id=t.plan_id
+                   WHERE t.id=? AND t.category=? AND p.plan_date=?""",
+                (previous["task_id"], previous["category"], day),
+            ).fetchone()
+            if not task:
+                raise HTTPException(409, "这个请求创建的任务已删除")
+            response.status_code = 200
+            return _route_project_result(connection, day, previous["category"], task)
+
+        plan = ensure_recordable_plan(connection, day)
+        settings = get_settings(connection)
+        main_categories = settings["main_project_categories"]
+        if payload.route == "main" and len(main_categories) >= 11:
+            raise HTTPException(422, "最多可设置 11 个主航线项目")
+        _ensure_durable_project_capacity(len(main_categories) + len(draft_custom_sub_projects(settings)) + 1)
+        count, last_position = connection.execute(
+            "SELECT COUNT(*), COALESCE(MAX(position), -1) FROM tasks WHERE plan_id=?", (plan["id"],),
+        ).fetchone()
+        if count >= MAX_DAILY_TASKS:
+            raise HTTPException(422, f"当天最多 {MAX_DAILY_TASKS} 项活动")
+        category = f"custom_{uuid4().hex}"
+        settings["task_titles"][category] = payload.title
+        settings["draft_main_minutes_by_category"][category] = payload.default_minutes
+        settings["default_target_minutes"][category] = payload.default_minutes
+        settings["custom_project_defaults"][category] = {"route": payload.route, "kind": payload.kind}
+        if payload.route == "main":
+            main_categories.append(category)
+        store_settings(connection, settings, bump_version=True)
+        task_id, = insert_tasks(connection, plan["id"], [TaskDraft(
+            title=payload.title,
+            category=category,
+            estimated_minutes=payload.default_minutes,
+            priority=3,
+            is_sub=int(payload.route == "sub"),
+            task_type=payload.kind,
+        )], start_position=last_position + 1)
+        if plan["status"] == "submitted":
+            connection.execute("UPDATE plans SET status='approved' WHERE id=?", (plan["id"],))
+        if request_id:
+            connection.execute(
+                """INSERT INTO route_project_requests(request_id,plan_date,request_json,task_id,category)
+                   VALUES(?,?,?,?,?)""",
+                (request_id, day, signature, task_id, category),
+            )
+        task = connection.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return _route_project_result(connection, day, category, task)
 
 
 @router.get("/daily-plans/{plan_date}")

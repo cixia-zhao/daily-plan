@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import UUID4, BaseModel, ConfigDict, Field
 
 from app.services.catalog import MAX_DAILY_TASKS
 from app.services.clock import today_date
@@ -96,6 +96,16 @@ class TemporaryTaskInput(BaseModel):
     task_type: Literal["habit", "daily_goal", "todo"] | None = None
 
 
+class RouteProjectInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    request_id: UUID4 | None = None
+    title: str = Field(min_length=1, max_length=100)
+    default_minutes: int = Field(default=0, strict=True, ge=0, le=720)
+    route: Literal["main", "sub"]
+    kind: Literal["daily_goal", "habit", "todo"]
+
+
 class TaskUpdate(BaseModel):
     task_type: Literal["habit", "daily_goal", "todo"] | None = None
     habit_status: Literal["done", "missed", "rest"] | None = None
@@ -152,6 +162,25 @@ class ExecutionLabelStartInput(BaseModel):
     reminder_minutes: int | None = Field(default=None, strict=True, ge=15, le=1440)
     label_id: str = Field(min_length=1, max_length=100)
     task_id: int | None = None
+
+
+class ExecutionStopInput(BaseModel):
+    segment_id: int = Field(strict=True, gt=0)
+    started_at: datetime
+    elapsed_seconds: int = Field(strict=True, ge=0)
+
+
+class ExecutionPausedStopInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    focus_group_id: str | None = None
+    paused_segment_id: int = Field(strict=True, gt=0)
+
+
+class ExecutionResumeInput(BaseModel):
+    focus_group_id: str | None = None
+    paused_segment_id: int | None = Field(default=None, strict=True, gt=0)
+    duplicate_choice: Literal["both", "manual", "timer"] | None = None
 
 
 class ExecutionAutoStopInput(BaseModel):
@@ -221,6 +250,7 @@ class CarryoverResolution(BaseModel):
 
 
 class SettingsInput(BaseModel):
+    settings_version: int | None = Field(default=None, strict=True, ge=0)
     current_stage: str = Field(min_length=1, max_length=100)
     ai_project_weekly_frequency: int = Field(ge=0, le=7)
     rehab_enabled: bool = True

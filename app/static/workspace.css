@@ -152,7 +152,6 @@ body[data-page=execute] #execute-active-badge{display:grid;width:100%;min-width:
 body[data-page=execute] .execution-current-title,body[data-page=execute] .execution-current-label{display:block;width:100%;min-width:0}
 body[data-page=review] .weekly-chart-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 body[data-page=review] .weekly-chart-heading .chart-mode-switch{margin:0}
-body[data-page=execute] #quick-correction-open:disabled{display:none}
 body:is([data-page=execute],[data-page=review]) .primary-nav>a{border-radius:0;background:transparent}
 body[data-page=execute] .primary-nav>a[data-nav=execute],body[data-page=review] .primary-nav>a[data-nav=review]{background:transparent;border-bottom:2px solid var(--accent)}
 @media(max-width:760px){

@@ -31,6 +31,7 @@ from app.services.time_accounting import label_category
 def build_default_settings() -> dict:
     """每次按需生成默认设置，避免模块导入期固化当天日期或可变列表污染。"""
     return {
+        "settings_version": 0,
         "current_stage": "恢复秩序期",
         "ai_project_weekly_frequency": 3,
         "rehab_enabled": True,
@@ -42,6 +43,8 @@ def build_default_settings() -> dict:
         "project_start_date": today_iso(),
         "task_titles": dict(DEFAULT_TASK_TITLES),
         "draft_main_minutes_by_category": dict(DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY),
+        "default_target_minutes": {},
+        "custom_project_defaults": {},
         "budget_minimum": 90,
         "budget_normal": 150,
         "budget_ample": 210,
@@ -117,7 +120,10 @@ def effective_labels_by_category(settings: dict) -> dict[str, list[dict]]:
 
 
 def draft_main_minutes_by_category(settings: dict) -> dict[str, int]:
-    raw = settings.get("draft_main_minutes_by_category") or DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY
+    raw = {
+        **(settings.get("default_target_minutes") or {}),
+        **(settings.get("draft_main_minutes_by_category") or {}),
+    }
     merged = dict(DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY)
     titles = settings.get("task_titles") or {}
     for category, value in raw.items():
@@ -147,6 +153,10 @@ def get_settings(connection) -> dict:
     )
     settings["effective_labels_by_category"] = effective_labels_by_category(settings)
     settings["draft_main_minutes_by_category"] = draft_main_minutes_by_category(settings)
+    settings["default_target_minutes"] = {
+        category: settings["draft_main_minutes_by_category"].get(category, 0)
+        for category in settings["custom_project_defaults"]
+    }
     if settings.get("main_project_categories") is None:
         settings["main_project_categories"] = list(DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY)
     settings["category_catalog"] = serialize_category_catalog(settings)
@@ -156,7 +166,9 @@ def get_settings(connection) -> dict:
 def save_settings_record(connection, payload: SettingsInput) -> dict:
     defaults = build_default_settings()
     existing = get_settings(connection)
-    data = payload.model_dump(mode="json")
+    version = existing["settings_version"]
+    data = payload.model_dump(mode="json", exclude={"settings_version"})
+    data["settings_version"] = version
     for key in (
         "show_energy_selector",
         "show_day_type_selector",
@@ -178,7 +190,20 @@ def save_settings_record(connection, payload: SettingsInput) -> dict:
     ):
         if key not in payload.model_fields_set:
             data[key] = existing.get(key, defaults[key])
-    projects = data.get("main_project_categories")
+    projects = data["main_project_categories"]
+    existing_projects = existing["main_project_categories"]
+    if projects != existing_projects:
+        if payload.settings_version is None:
+            requested_projects = DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY if projects is None else projects
+            if any(
+                category.startswith("custom_")
+                and category in existing["custom_project_defaults"]
+                and category not in requested_projects
+                for category in existing_projects
+            ):
+                raise HTTPException(409, "移除快捷创建的主航线项目需要最新设置版本，请刷新页面后重试")
+        elif payload.settings_version != version:
+            raise HTTPException(409, "设置已更新，请刷新后重新保存主航线项目")
     if projects is not None:
         if len(set(projects)) != len(projects):
             raise HTTPException(422, "主项目不能重复")
@@ -194,6 +219,14 @@ def save_settings_record(connection, payload: SettingsInput) -> dict:
             data["task_titles"][category] = title
     else:
         data["task_titles"] = {**DEFAULT_TASK_TITLES, **data["task_titles"]}
+    data["custom_project_defaults"] = existing["custom_project_defaults"]
+    for category in data["custom_project_defaults"]:
+        data["task_titles"].setdefault(category, existing["task_titles"][category])
+        data["draft_main_minutes_by_category"].setdefault(category, existing["default_target_minutes"][category])
+    normalized_minutes = draft_main_minutes_by_category(data)
+    data["default_target_minutes"] = {
+        category: normalized_minutes[category] for category in data["custom_project_defaults"]
+    }
     previous_labels = {label["id"]: label for label in existing.get("execution_labels", [])}
     for label in data.get("execution_labels", []):
         if label.get("time_category") is None and previous_labels.get(label["id"], {}).get("time_category"):
@@ -204,16 +237,13 @@ def save_settings_record(connection, payload: SettingsInput) -> dict:
         category: sorted(set(old_deleted.get(category, [])) | set(new_deleted.get(category, [])))
         for category in old_deleted.keys() | new_deleted.keys()
     }
-    connection.execute(
-        """INSERT INTO app_settings(key,value_json) VALUES('main',?)
-           ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP""",
-        (json.dumps(data, ensure_ascii=False),),
-    )
-    return get_settings(connection)
+    return store_settings(connection, data, bump_version=True)
 
 
-def store_effective_label_settings(connection, settings: dict) -> dict:
+def store_settings(connection, settings: dict, *, bump_version: bool = False) -> dict:
     persisted = {key: value for key, value in settings.items() if key != "category_catalog"}
+    if bump_version:
+        persisted["settings_version"] += 1
     connection.execute(
         """INSERT INTO app_settings(key,value_json) VALUES('main',?)
            ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=CURRENT_TIMESTAMP""",
@@ -257,6 +287,7 @@ def configure_main_projects(tasks: list[TaskDraft], settings: dict) -> list[Task
     if not categories:
         raise HTTPException(422, "请先在设置中保留至少一个主项目")
     by_category = {task.category: task for task in tasks}
+    custom_defaults = settings["custom_project_defaults"]
     main: list[TaskDraft] = []
     for category in categories:
         task = by_category.get(category) or TaskDraft(
@@ -265,10 +296,27 @@ def configure_main_projects(tasks: list[TaskDraft], settings: dict) -> list[Task
             estimated_minutes=0,
             priority=3,
             completion_criteria="完成今天设定的目标",
-            task_type=default_task_type_for(category),
+            task_type=custom_defaults[category]["kind"] if category in custom_defaults else default_task_type_for(category),
         )
         main.append(task.model_copy(update={"is_sub": 0}))
     return main + [task for task in tasks if task.is_sub and task.category not in categories]
+
+
+def draft_custom_sub_projects(settings: dict) -> list[TaskDraft]:
+    main = set(main_project_categories(settings))
+    return [
+        TaskDraft(
+            title=settings["task_titles"][category],
+            category=category,
+            estimated_minutes=settings["default_target_minutes"][category],
+            priority=3,
+            completion_criteria="完成今天设定的目标",
+            task_type=defaults["kind"],
+            is_sub=1,
+        )
+        for category, defaults in settings["custom_project_defaults"].items()
+        if defaults["route"] == "sub" and category not in main
+    ]
 
 
 def apply_draft_main_minutes(tasks: list[TaskDraft], settings: dict) -> list[TaskDraft]:

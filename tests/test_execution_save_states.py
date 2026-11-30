@@ -4,6 +4,8 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.services.clock import today_iso
+from test_review_workspace import plan_for
 
 
 def test_saved_execution_and_review_are_independent(tmp_path):
@@ -41,3 +43,34 @@ def test_only_review_does_not_claim_learning_records_saved(tmp_path):
     for path in [f'/api/daily-execution/{day}', f'/api/daily-review/{day}']:
         result = client.get(path).json()
         assert result['has_review'] is True and result['has_execution'] is False
+
+
+def test_stop_uses_click_elapsed_and_is_scoped_to_the_original_segment(tmp_path, monkeypatch):
+    client = TestClient(create_app(database_path=tmp_path / 'stop.db', disable_ai=True))
+    day = today_iso()
+    task = plan_for(client, day)['tasks'][0]
+    path = f'/api/daily-execution/{day}'
+    monkeypatch.setattr('app.api._now_iso', lambda: f'{day}T09:00:00')
+    first = client.post(f'{path}/tasks/start', json={'task_id': task['id']}).json()['active_segment']
+    payload = {'segment_id': first['id'], 'started_at': first['started_at'], 'elapsed_seconds': 17}
+
+    monkeypatch.setattr('app.api._now_iso', lambda: f'{day}T09:00:25')
+    stale = client.post(f'{path}/stop', json=payload | {'started_at': f'{day}T08:59:50'})
+    assert stale.status_code == 409
+    assert client.get(path).json()['active_segment']['id'] == first['id']
+    stopped = client.post(f'{path}/stop', json=payload)
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()['segments'][0]['ended_at'] == f'{day}T09:00:17'
+
+    second = client.post(f'{path}/tasks/start', json={'task_id': task['id']}).json()['active_segment']
+    repeated = client.post(f'{path}/stop', json=payload)
+    assert repeated.status_code == 200
+    assert repeated.json()['active_segment']['id'] == second['id']
+    assert repeated.json()['segments'][0]['seconds'] == 17
+
+    monkeypatch.setattr('app.api._now_iso', lambda: f'{day}T09:00:30')
+    too_far = client.post(f'{path}/stop', json={
+        'segment_id': second['id'], 'started_at': second['started_at'], 'elapsed_seconds': 100,
+    })
+    assert too_far.status_code == 200
+    assert too_far.json()['segments'][-1]['ended_at'] == f'{day}T09:00:30'

@@ -44,10 +44,22 @@ if(!base||new URL(base).hostname!=='127.0.0.1')throw Error('仅本机临时服�
  data=await api(path);assert.equal(data.active_segment.segment_kind,'effective');assert.equal(data.active_segment.label_id,'effective_math_course');assert.equal(data.segments.find(s=>s.is_estimated&&s.segment_kind==='effective').seconds,600);assert(data.active_segment.seconds>=0&&data.active_segment.seconds<10);assert.equal(data.time_summary.categories.learning,600+data.active_segment.seconds,'有效汇总包含补回的10分钟与随后真实经过的秒数');
  await page.locator('#time-correction-feedback button').click();await page.locator('#time-correction-feedback').waitFor({state:'hidden'});assert.equal((await api(path)).active_segment.label_id,'counted_game');
  await fixture();await open();
- for(const viewport of [{width:360,height:640},{width:390,height:720},{width:768,height:844},{width:1100,height:800}]){
-  await page.setViewportSize(viewport);await action('detail').click();await action('duration').click();
+ for(const viewport of [{width:320,height:568},{width:360,height:640},{width:390,height:720},{width:768,height:844},{width:1100,height:800}]){
+  await page.setViewportSize(viewport);
+  const homeBox=await dialog.boundingBox();
+  assert(Math.abs(homeBox.width-Math.min(440,viewport.width-28))<1,'修正弹窗按视口留出两侧边距');
+  const heading=await dialog.locator('.quick-correction-heading').boundingBox();
+  for(const control of [action('add'),action('manage'),dialog.locator('#quick-correction-close')]){
+   const box=await control.boundingBox();
+   assert(box.width>=44&&box.height>=44&&box.y>=heading.y&&box.y+box.height<=heading.y+heading.height&&heading.height<=45,'添加、编辑和关闭位于同一行');
+  }
+  const shortcuts=await action('quick').all();
+  assert.equal((await shortcuts[0].boundingBox()).y,(await shortcuts[1].boundingBox()).y,'常用修正并排');
+  await action('detail').click();await action('duration').click();
   assert.equal(await dialog.locator('select').count(),viewport.width<=600?0:1);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));const box=await dialog.boundingBox();assert(box.x>=0&&box.x+box.width<=viewport.width&&box.y>=0&&box.y+box.height<=viewport.height);
+  assert.equal(box.width,homeBox.width,'从快捷修正进入详细选择时保持弹窗宽度');
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),'详细选择不产生横向滚动');
   for(const control of await dialog.locator('button:visible,input:visible,select:visible').all()){const b=await control.boundingBox();assert(b.height>=43.9,`${await control.innerText()}: ${b.height}`);}
   await page.screenshot({path:`/tmp/time-correction-${viewport.width}.png`});
   await dialog.locator('[data-minutes="20"]').click();await dialog.locator('#time-correction-back').click();
@@ -72,5 +84,5 @@ if(!base||new URL(base).hostname!=='127.0.0.1')throw Error('仅本机临时服�
  await page.locator('#quick-correction-close').click();await page.locator('.chronology-browse').click();await page.locator('#add-segment').click();await page.locator('#segment-edit-dialog').waitFor();
  const editCloseSize=await page.locator('#segment-edit-close').evaluate(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {width:r.width,height:r.height,radius:s.borderRadius};});assert.deepEqual(editCloseSize,closeSize,'同类弹窗关闭控件一致');
  await page.locator('#segment-edit-close').click();
- assert.deepEqual(errors,[]);console.log('PASS：快捷键新增／刷新／点即完成、两种修正、撤销、六档分钟、手机分步／电脑菜单、四视口44px及响应丢失重试幂等');
+ assert.deepEqual(errors,[]);console.log('PASS：快捷键新增／刷新／点即完成、两种修正、撤销、六档分钟、手机分步／电脑菜单、五视口宽度及44px触控、响应丢失重试幂等');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

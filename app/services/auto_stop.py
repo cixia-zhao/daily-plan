@@ -31,7 +31,7 @@ def settle_due(connection, now: datetime | None = None) -> int:
         due = parse_iso_datetime(row["auto_stop_at"])
         if due is not None and due <= now:
             connection.execute(
-                "UPDATE task_execution_segments SET ended_at=auto_stop_at,stopped_automatically=1 "
+                "UPDATE task_execution_segments SET ended_at=auto_stop_at,stopped_automatically=1,stop_reason='auto_stop' "
                 "WHERE id=? AND ended_at IS NULL",
                 (row["id"],),
             )

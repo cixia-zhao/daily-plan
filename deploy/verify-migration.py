@@ -29,24 +29,36 @@ def verify(source, target):
     with sqlite3.connect(f'file:{source}?mode=ro', uri=True) as src, sqlite3.connect(target) as dst:
         src.backup(dst)
     before = snapshot(target)
+    first_pass = None
     for _ in range(2):
         initialize(target)
+        migrated = snapshot(target)
+        if first_pass is None:
+            first_pass = migrated
+        else:
+            assert migrated == first_pass, '第二次迁移改变了表结构或记录'
         with sqlite3.connect(target) as db:
             assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
             assert db.execute('PRAGMA foreign_key_check').fetchall() == []
             for table, (columns, rows) in before.items():
                 names = ','.join(f'"{column}"' for column in columns)
                 assert db.execute(f'SELECT {names} FROM "{table}" ORDER BY rowid').fetchall() == rows, f'{table}原记录变化'
-            for table in set(snapshot(target)) - set(before):
+            for table in set(migrated) - set(before):
                 assert db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] == 0, f'{table}新增表不为空'
             if 'is_estimated' not in before.get('task_execution_segments', ([], []))[0]:
                 assert db.execute('SELECT COUNT(*) FROM task_execution_segments WHERE is_estimated!=0').fetchone()[0] == 0
+            indexes = {row[1]: (row[2], row[4]) for row in db.execute('PRAGMA index_list(task_execution_segments)')}
+            assert indexes['idx_segments_focus_group'] == (0, 0)
+            assert indexes['ux_segments_unresolved_pause'] == (1, 1)
     with sqlite3.connect(target) as db:
         old_columns=before.get('task_execution_segments', ([], []))[0]
         if 'auto_stop_at' not in old_columns:
             assert db.execute('SELECT COUNT(*) FROM task_execution_segments WHERE auto_stop_at IS NOT NULL').fetchone()[0] == 0
         if 'stopped_automatically' not in old_columns:
             assert db.execute('SELECT COUNT(*) FROM task_execution_segments WHERE stopped_automatically!=0').fetchone()[0] == 0
+        for column in ('focus_group_id', 'stop_reason', 'pause_resolved_at'):
+            if column not in old_columns:
+                assert db.execute(f'SELECT COUNT(*) FROM task_execution_segments WHERE "{column}" IS NOT NULL').fetchone()[0] == 0
     return {'source': str(source), 'validated_copy': str(target), 'migration_runs': 2,
             'old_tables': {table: len(rows) for table, (_, rows) in before.items()},
             'original_data_sha256': hashlib.sha256(repr(before).encode()).hexdigest(),

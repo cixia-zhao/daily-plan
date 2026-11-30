@@ -11,6 +11,7 @@ from app.services.execution_engine import (
     aggregate_execution_board,
     compute_task_progress,
     execution_records,
+    get_paused_segment,
     has_saved_execution,
     list_execution_segments,
     serialize_execution_segment_row,
@@ -904,7 +905,7 @@ def resolve_return_today_url(connection, today: str | None = None) -> str:
            LIMIT 1""",
         (day, day, day),
     ).fetchone()
-    if running:
+    if running or get_paused_segment(connection, day):
         target = "/execute"
     elif recorded:
         target = "/review"
