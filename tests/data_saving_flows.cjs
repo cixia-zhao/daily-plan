@@ -17,7 +17,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await api(`daily-plans/${day}/approve`,'POST');
   await api(`daily-execution/${day}/segments`,'POST',{task_id:draft.tasks[0].id,segment_kind:'effective',started_at:`${day}T09:00:00`,ended_at:`${day}T09:00:50`});
   let weekRequests=0;page.on('request',r=>{if(new URL(r.url()).pathname==='/api/weekly-review')weekRequests++;});
-  const ready=()=>page.waitForFunction(()=>document.querySelector('#review-workspace-content')?.getAttribute('aria-busy')==='false'&&document.querySelectorAll('.review-week-step').length>=7);
+  const ready=()=>page.waitForFunction(()=>document.querySelector('#review-workspace-content')?.getAttribute('aria-busy')==='false'&&!document.querySelector('#review-workspace-content').classList.contains('is-loading'));
   const open=async(date=day,scope='daily')=>{await page.goto(`${base}/review?date=${date}&scope=${scope}`);await ready();};
   const reflect=()=>page.locator('#review-reflection-tab').click();
   const focus=page.locator('[name=tomorrow_focus]');
@@ -77,9 +77,10 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('AI 分析未启用'));
 
   await open();await reflect();await focus.fill('重置后应清理的草稿');
+  await page.locator('.primary-nav [data-nav=today]').click();
   await page.locator('#reset-day').click();await page.locator('#confirm-accept').click();
-  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('这一天的数据已清空'));
-  await page.reload();await ready();await reflect();assert.equal(await focus.inputValue(),'');
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('数据已清空'));
+  await page.locator('.primary-nav [data-nav=review]').click();await ready();await reflect();assert.equal(await focus.inputValue(),'');
   assert.equal(await page.evaluate(date=>localStorage.getItem(`daily-plan:review-draft:v1:daily:${date}`),day),null);
 
   await focus.fill('只在此浏览器暂存的试写');

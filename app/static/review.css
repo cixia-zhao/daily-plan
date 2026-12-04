@@ -117,18 +117,13 @@
 @media(prefers-reduced-motion:reduce){.review-tab-indicator{transition:none}.review-panel-enter{animation:none}}
 
 /* 周视图明确整周范围；同范围比较保持次要层级。 */
-body[data-page=review] .hero>div:first-child{min-width:0}
-body[data-page=review] .date-actions{min-width:0}
-body[data-page=review] .date-chip-button{max-width:100%}
-body[data-page=review] .date-trigger{white-space:normal;overflow-wrap:anywhere}
-.review-period-status{font-size:13px!important;color:var(--accent);margin:5px 0 0!important}
+.review-week-context{min-width:0;font-variant-numeric:tabular-nums}
+.review-period-status{margin:2px 0 0;color:var(--accent-strong);font-size:12px}
 .weekly-comparison{padding:16px 0 0;line-height:1.65}
 .weekly-comparison p{font-size:14px;margin:0 0 4px}
 .weekly-comparison small{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 #daily-review-save-status,#daily-gpt-save-status,#weekly-final-save-status,#weekly-gpt-save-status{font-size:13px;line-height:1.7;min-height:22px;margin:10px 0;overflow-wrap:anywhere}
 @media(max-width:760px){
- body[data-page=review] .hero>.date-actions{max-width:100%;flex-wrap:wrap}
- body[data-page=review] .date-chip-button{max-width:220px}
  .review-week-heading{flex-wrap:wrap}
  #review-selected-label{line-height:1.6}
 }

@@ -27,7 +27,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
    const button=page.locator(`.review-week-step[data-scope="${scope}"]${scope==='daily'?`[data-date="${date}"]`:''}`);
    await button.click();await ready();
    assert.equal(new URL(page.url()).searchParams.get('scope'),scope);
-   if(scope==='daily')assert.equal(await page.locator('#review-date').inputValue(),date);
+   if(scope==='daily')assert.equal(new URL(page.url()).searchParams.get('date'),date);
   }
   await page.goto(`${base}/review`);await ready();
   assert.equal(await page.locator('.review-week-step').count(),8);
@@ -74,15 +74,18 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.locator('.review-week-step[data-date="2026-10-12"]').click();
   await page.locator('.review-week-step[data-date="2026-10-13"]').click();await ready();
   await page.waitForTimeout(600);
-  assert.equal(await page.locator('#review-date').inputValue(),'2026-10-13');
+  assert.equal(new URL(page.url()).searchParams.get('date'),'2026-10-13');
   assert.equal(await page.locator('#daily-main-actual').innerText(),'实际 30 分');
   await page.unroute('**/api/daily-review/2026-10-12');
   await page.locator('#review-reflection-tab').click();
   assert.equal(await page.locator('#daily-review-form [name=tomorrow_focus]').inputValue(),'周二的草稿');
   await page.locator('#review-data-tab').click();
-  await page.locator('#review-date-button').click();
-  await page.locator('.calendar-day[data-date="2026-10-12"]').click();await ready();
-  assert.equal(await page.locator('#review-date').inputValue(),'2026-10-12');
+  await page.locator('.primary-nav [data-nav=today]').click();
+  await page.locator('#plan-date-button').click();
+  await page.locator('.calendar-day[data-date="2026-10-12"]').click();
+  await page.waitForURL('**/?date=2026-10-12');
+  await page.locator('.primary-nav [data-nav=review]').click();await ready();
+  assert.equal(new URL(page.url()).searchParams.get('date'),'2026-10-12');
   assert.equal(await page.locator('#daily-main-actual').innerText(),'实际 60 分');
   await page.goto(`${base}/settings`);
   await page.waitForFunction(()=>document.querySelector('#settings-form [name=current_stage]').value);

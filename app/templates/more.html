@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}更多 · 今日航线{% endblock %}
+{% block page %}more{% endblock %}
+{% block content %}
+{% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
+{% macro icon(name) %}<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#{{ name }}"></use></svg>{% endmacro %}
+<section class="more-page" aria-labelledby="more-title">
+  <h1 id="more-title">更多</h1>
+  <ul class="more-list" aria-label="工具">
+    <li><a class="more-row" data-nav="settings" href="/settings">{{ icon('settings') }}<span>设置</span>{{ icon('next') }}</a></li>
+    <li><a class="more-row" data-nav="gpt-workbench" href="/gpt-workbench">{{ icon('message') }}<span>GPT 工作台</span>{{ icon('next') }}</a></li>
+  </ul>
+  <ul class="more-list" aria-label="应用与账号">
+    <li><button id="pwa-install" class="more-row" type="button">{{ icon('install') }}<span>安装到桌面</span>{{ icon('next') }}</button></li>
+    {% if request.app.state.auth.required %}
+    <li><form action="/logout" method="post"><button class="more-row more-logout" type="submit">{{ icon('logout') }}<span>退出登录</span></button></form></li>
+    {% endif %}
+  </ul>
+</section>
+{% endblock %}

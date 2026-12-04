@@ -53,7 +53,7 @@ def verify_http(release):
         assert health is not None and health.status_code==200,'健康接口或会话验收失败'
         data=health.json()
         assert data['mode']=='production' and Path(data['database_path']).resolve()==DB
-        for path in ['/','/execute','/review','/settings','/gpt-workbench']:
+        for path in ['/','/execute','/review','/settings','/gpt-workbench','/more']:
             response=client.get(path);assert response.status_code==200,path
             assert 'UI 预览' not in response.text
         static_files = sorted(path.relative_to(release/'app/static').as_posix() for path in (release/'app/static').rglob('*') if path.is_file() and path.suffix in ('.css','.js','.png','.svg','.ico','.html'))
@@ -63,10 +63,11 @@ def verify_http(release):
             assert hashlib.sha256(response.content).hexdigest()==sha(release/'app/static'/filename),filename
         response=client.get('/execute?date=2026-10-22')
         assert response.status_code==200 and 'data-page="execution-history"' in response.text
-        assert 'data-return-today href="/return-today"' in response.text
+        assert 'id="calendar-modal"' not in response.text
         today=client.get('/').text
-        assert 'data-return-today href="/return-today"' in today
-        assert 'data-return-today href="/return-today"' in client.get('/review').text
+        assert 'id="plan-jump-today"' in today and 'id="plan-date-button"' in today
+        review=client.get('/review').text
+        assert 'id="calendar-modal"' not in review and 'id="review-week-steps"' in review
         destination=client.get('/return-today')
         assert destination.status_code==303 and destination.headers['cache-control']=='no-store'
         from urllib.parse import parse_qs, urlsplit
@@ -139,7 +140,7 @@ def verify_http(release):
         assert client.get('/offline').status_code==200 and client.get('/favicon.ico').status_code==200
     for service in ['daily-plan.service','daily-plan-ntfy.service','nginx.service','daily-plan-backup.timer','daily-plan-cert-renew.timer']:
         run(['systemctl','is-active','--quiet',service])
-    return {'protected_pages':5,'static_files_match':len(static_files),'production_database':True,'notification_configured':True,'unauthenticated_api':401,'services_active':True,'new_api_registered':True,'history_page':200,'pwa_public_resources':True,'pwa_standalone':True,'private_no_store':True,'auto_stop_api':True,'shared_execution_panel':True,'comparison_apis':2,'today_edit_controls':True,'today_content_surface':True,'return_today_redirect':True,'return_today_login_protected':True,'return_today_running_priority':True,'time_correction_api':True,'correction_schema':True,'shared_icon_controls':True,'network_recovery':True,'goal_border_in_timer_card':True,'short_screen_controls':True}
+    return {'protected_pages':6,'static_files_match':len(static_files),'production_database':True,'notification_configured':True,'unauthenticated_api':401,'services_active':True,'new_api_registered':True,'history_page':200,'pwa_public_resources':True,'pwa_standalone':True,'private_no_store':True,'auto_stop_api':True,'shared_execution_panel':True,'comparison_apis':2,'today_edit_controls':True,'today_content_surface':True,'return_today_redirect':True,'return_today_login_protected':True,'return_today_running_priority':True,'time_correction_api':True,'correction_schema':True,'shared_icon_controls':True,'network_recovery':True,'goal_border_in_timer_card':True,'short_screen_controls':True}
 
 
 def migration(release, source, target):

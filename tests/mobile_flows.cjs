@@ -32,19 +32,19 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
   await page.locator('#today-checkin-stage').waitFor({state:'visible'});
   await page.locator('#checkin-form button[type=submit]').click();
   await page.waitForSelector('#save-draft:visible');
-  // 一屏确认，详细设置保留在弹窗，主副清单切换不叠加高度。
-  for(const size of [{width:360,height:640},{width:390,height:720},{width:768,height:1024},{width:1024,height:680},{width:1280,height:720}]) {
+  // 核心清单与确认按钮留在首屏，附加内容可以滚动。
+  for(const size of [{width:360,height:640},{width:390,height:720},{width:390,height:844},{width:768,height:1024},{width:1024,height:680},{width:1280,height:720}]) {
     await page.setViewportSize(size);
     await page.locator('.plan-route-tab[data-route=main]').click();
     await page.evaluate(()=>scrollTo(0,0));
     const confirm=await page.locator('#approve-plan').boundingBox();
-    const dimensions=await page.evaluate(()=>({height:document.documentElement.scrollHeight,viewport:innerHeight}));if(dimensions.height>dimensions.viewport)await page.screenshot({path:'/tmp/daily-plan-mobile-budget-failure.png',fullPage:true});assert(dimensions.height<=dimensions.viewport,'默认清单应完整处于一屏 '+JSON.stringify({size,dimensions}));
-    assert(confirm.y+confirm.height<=size.height,`确认按钮不在首屏: ${JSON.stringify(size)} / ${confirm.y+confirm.height}`);
+    const footerTop=size.width<760?(await page.locator('.primary-nav').boundingBox()).y:size.height;
+    assert(confirm.y+confirm.height<=footerTop,`确认按钮应在首屏底栏上方: ${JSON.stringify(size)} / ${confirm.y+confirm.height}`);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'清单横向溢出');
     await page.locator('.plan-route-tab[data-route=sub]').click();
     assert.equal(await page.locator('#sub-route-list .task-card:visible').count(),4);
     const subConfirm=await page.locator('#approve-plan').boundingBox();
-    assert(subConfirm.y+subConfirm.height<=size.height,'副航线确认按钮须在首屏');
+    assert(subConfirm.y+subConfirm.height<=footerTop,'副航线确认按钮须在首屏底栏上方');
     await page.locator('#sub-route-list .task-edit-open').first().click();
     await page.waitForSelector('.task-edit-dialog[open]');
     const select=await page.locator('.task-edit-dialog[open] select').boundingBox();

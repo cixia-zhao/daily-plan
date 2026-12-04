@@ -23,6 +23,9 @@ def test_public_install_resources_do_not_expose_private_pages(tmp_path):
         assert client.get('/favicon.ico').status_code==200
         assert client.get('/api/settings').status_code==401
         assert client.get('/execute',follow_redirects=False).status_code==303
+        more=client.get('/more',follow_redirects=False)
+        assert more.status_code==303 and more.headers['location']=='/login?next=/more'
+        assert more.headers['cache-control']=='no-store'
         destination=client.get('/return-today',follow_redirects=False)
         assert destination.status_code==303
         assert destination.headers['location']=='/login?next=/return-today'
@@ -42,10 +45,10 @@ def test_worker_headers_and_release_version(tmp_path):
 
 def test_pages_and_api_are_not_http_cached(tmp_path):
     client=client_for(tmp_path)
-    for path in ['/','/execute','/review','/settings','/api/settings','/api/system/health','/missing-private-page']:
+    for path in ['/','/execute','/review','/settings','/more','/api/settings','/api/system/health','/missing-private-page']:
         response=client.get(path)
         assert response.headers['cache-control']=='no-store',path
-    for path in ['/','/login','/execute','/review','/settings','/gpt-workbench']:
+    for path in ['/','/login','/execute','/review','/settings','/gpt-workbench','/more']:
         response=client.get(path)
         assert 'viewport-fit=cover' in response.text and 'rel="manifest"' in response.text
         assert '/static/pwa.js?' in response.text

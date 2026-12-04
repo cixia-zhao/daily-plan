@@ -6,8 +6,8 @@
  const standalone=matchMedia('(display-mode:standalone)'),isInstalled=()=>installedHere||standalone.matches||navigator.standalone===true;
  let prompt=null,registration=null,waiting=null,requestedRefresh=false,disconnected=!navigator.onLine,lastCheck=0,controlledAtLoad=Boolean(navigator.serviceWorker?.controller);
  function renderNotice(){notice.hidden=!disconnected&&!waiting;reconnect.hidden=!disconnected;update.hidden=disconnected||!waiting;$('pwa-notice-message').textContent=disconnected?'暂时无法连接；未确认的操作请联网后核对。计时按服务器已保存的设置运行。':'新版本已准备好，保存当前编辑后即可更新。';}
- function refreshInstall(){if(install)install.textContent=isInstalled()?'应用说明':'安装到桌面';}
- function openDialog(title,description,detail,button,callback){$('pwa-dialog-title').textContent=title;$('pwa-dialog-description').textContent=description;$('pwa-dialog-detail').textContent=detail;action.hidden=!button;action.textContent=button||'';action.onclick=callback||null;action.disabled=false;document.querySelector('.nav-more')?.removeAttribute('open');dialog.showModal();}
+ function refreshInstall(){if(install)(install.querySelector('span')||install).textContent=isInstalled()?'应用说明':'安装到桌面';}
+ function openDialog(title,description,detail,button,callback){$('pwa-dialog-title').textContent=title;$('pwa-dialog-description').textContent=description;$('pwa-dialog-detail').textContent=detail;action.hidden=!button;action.textContent=button||'';action.onclick=callback||null;action.disabled=false;dialog.showModal();}
  if(install)install.onclick=()=>{
   if(isInstalled()){openDialog('今日航线已独立打开','计划、执行与复盘都在这里。','联网使用，计时与记录以服务器为准；离线时保留公共资源和连接提示。',null);return;}
   const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;

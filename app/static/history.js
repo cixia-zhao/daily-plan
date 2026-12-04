@@ -3,11 +3,6 @@ if (page === 'execution-history') {
   const date = $('#execute-date').value;
   let sequence = 0;
   PlanUI.setDate(date);
-  updateDateTrigger($('#history-date-button'), date);
-  bindSharedCalendarTrigger($('#history-date-button'), () => date, next => {
-    if (window.DailyPlanRecords?.busy) { toast('请先保存或取消正在编辑的时间记录。'); return; }
-    location.href = '/execute?date='+encodeURIComponent(next);
-  }, '选择执行记录日期');
   const duration = seconds => {
     const value = Math.max(0,Math.floor(Number(seconds)||0));
     return value<60 ? (value ? `${value} 秒` : '0 分') : `${Math.floor(value/60)} 分${value%60 ? ` ${value%60} 秒` : ''}`;

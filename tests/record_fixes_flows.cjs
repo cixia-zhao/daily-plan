@@ -40,11 +40,14 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
     await dialog.waitFor({state:'hidden'});
     const saved=(await api(`daily-execution/${day}`)).segments.find(s=>s.id===middle.id);
     assert.equal(saved.started_at,middle.started_at);assert.equal(saved.ended_at,middle.ended_at);
-    await page.locator('#history-date-button').click();
+    await page.locator('.primary-nav [data-nav=today]').click();
+    await page.locator('#plan-date-button').click();
     const monday=page.locator('.calendar-day[data-date="2026-10-12"]');
     await monday.waitFor({state:'visible'});
     assert.equal(await monday.locator('.calendar-day-dot').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(164, 146, 118)');
     await monday.click();
+    await page.waitForURL('**/?date=2026-10-12');
+    await page.locator('.primary-nav [data-nav=execute]').click();
     await page.waitForURL('**/execute?date=2026-10-12');
     assert.deepEqual(errors,[]);
     console.log('PASS: 日历实际切换、状态圆点、秒级相邻记录编辑通过');

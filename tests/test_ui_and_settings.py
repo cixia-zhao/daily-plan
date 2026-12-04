@@ -17,7 +17,7 @@ def make_client(tmp_path):
 def test_pages_are_available_and_load_modular_scripts(tmp_path):
     client = make_client(tmp_path)
     expectations = [
-        ("/", "生成今天的草稿", "/static/today.js", ["/static/settings.js", "/static/workbench.js"]),
+        ("/", "生成草稿", "/static/today.js", ["/static/settings.js", "/static/workbench.js"]),
         ("/execute", "完成与复盘", "/static/execution.js", ["/static/today.js", "/static/settings.js", "/static/workbench.js"]),
         ("/review", "本周复盘导航", "/static/review.js", ["/static/today.js", "/static/settings.js", "/static/workbench.js"]),
         ("/weekly", "本周复盘导航", "/static/review.js", ["/static/today.js", "/static/settings.js"]),

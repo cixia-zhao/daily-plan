@@ -1,4 +1,4 @@
-// 仅本机临时库：稳定执行区、计时请求反馈、错误恢复、鱼骨提示及成果草稿。
+// 仅本机临时库：稳定执行区、计时请求反馈、错误恢复、日周范围及成果草稿。
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const base=process.env.DAILY_PLAN_TEST_URL;
@@ -147,14 +147,16 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.locator('#review-data-tab').click();assert.match(await page.locator('#daily-outcome-summary').innerText(),/错题归纳3条/);
   for(const [width,height] of [[360,640],[390,844],[768,1024],[1024,680]]) {
    await page.setViewportSize({width,height});
-   await page.waitForFunction(()=>{const active=document.querySelector('.review-week-step.is-active');const strip=document.querySelector('#review-week-steps');const hint=document.querySelector('#review-week-scroll-hint');const a=active.getBoundingClientRect(),b=strip.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1&&hint.hidden===(strip.scrollWidth<=strip.clientWidth+2);});
-   const overflowing=await page.locator('#review-week-steps').evaluate(e=>e.scrollWidth>e.clientWidth+2);
-   assert.equal(await page.locator('#review-week-scroll-hint').isVisible(),overflowing);
+   await page.waitForFunction(()=>{
+    const active=document.querySelector('.review-week-step.is-active').getBoundingClientRect();
+    const strip=document.querySelector('#review-week-steps').getBoundingClientRect();
+    return active.left>=strip.left-1&&active.right<=strip.right+1;
+   });
    assert(await page.evaluate(width=>document.documentElement.scrollWidth<=width,width));
   }
   // 复盘错误有持久重试入口；重试成功后恢复草稿。
   await page.route(`**/api/daily-review/${other}`,route=>route.fulfill({status:503,contentType:'application/json',body:'{"detail":"测试读取失败"}'}));
-  await page.locator('#review-date-button').click();await page.locator(`.calendar-day[data-date="${other}"]`).click();await page.locator('#review-retry').waitFor({state:'visible'});
+  await page.goto(`${base}/review?date=${other}&scope=daily`);await page.locator('#review-retry').waitFor({state:'visible'});
   await page.unroute(`**/api/daily-review/${other}`);await page.locator('#review-retry').click();await ready();
   await page.locator('#review-reflection-tab').click();assert.equal(await outcome.inputValue(),'','不同日期不串成果');
   await page.goto(`${base}/review?date=${day}&scope=weekly`);await ready();
@@ -166,6 +168,6 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   }
   await page.locator('.weekly-outcome-link').click();await ready();await page.locator('#review-reflection-tab').click();assert.equal(await outcome.inputValue(),'线代第二讲完成，错题归纳3条');
   assert.deepEqual(errors,[]);
-  console.log('PASS: 滚动时计时与停止可见、请求中防重复/反馈、失败核对/重试、跨日无旧计时、成果草稿/保存竞态/日期隔离、鱼骨提示、日周成果及四视口');
+  console.log('PASS: 滚动时计时与停止可见、请求中防重复/反馈、失败核对/重试、跨日无旧计时、成果草稿/保存竞态/日期隔离、日周范围、日周成果及四视口');
  } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

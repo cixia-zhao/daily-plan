@@ -74,14 +74,14 @@ if (!base || !['127.0.0.1','localhost','[::1]'].includes(new URL(base).hostname)
     for (const size of [{width:360,height:640},{width:390,height:844},{width:768,height:1024},{width:1024,height:680},{width:1280,height:720}]) {
       await page.setViewportSize(size);await page.evaluate(()=>scrollTo(0,0));
       const metrics=await page.evaluate(()=>{
-        const surface=document.querySelector('.plan-list-surface');
+        const surface=document.querySelector(matchMedia('(max-width:759px)').matches?'#plan-section':'.plan-list-surface');
         if(!surface)return null;
         const rect=surface.getBoundingClientRect(),tabs=document.querySelector('.plan-route-tabs').getBoundingClientRect(),actions=document.querySelector('#draft-actions').getBoundingClientRect();
         const controls=['reset-day','carryover-button','adjust-checkin','plan-date-button'].map(id=>document.getElementById(id).getBoundingClientRect().height);
         return {inset:tabs.left-rect.left,rightInset:rect.right-actions.right,padding:getComputedStyle(surface).paddingTop,controls,width:document.documentElement.scrollWidth,inner:innerWidth};
       });
       assert(metrics&&metrics.inset>=12&&metrics.rightInset>=12,'页签与按钮应有至少12px真实留白 '+JSON.stringify(metrics));
-      assert(metrics.controls.every(h=>h>=44&&h<=46),'四个控件同一高度 '+JSON.stringify(metrics.controls));
+      assert(metrics.controls.every(h=>h>=44),'所有控件保留至少44px触控区 '+JSON.stringify(metrics.controls));
       assert(metrics.width<=metrics.inner,'无横向溢出');
       assert(await page.locator('.minutes-input').evaluateAll(inputs=>inputs.every(input=>{const style=getComputedStyle(input),canvas=document.createElement('canvas'),context=canvas.getContext('2d');context.font=style.font;return context.measureText(input.value).width<=input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);})), '三位数目标须完整显示');
       await page.waitForTimeout(300);

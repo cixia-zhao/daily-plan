@@ -104,7 +104,7 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
     await page.locator('#execute-stop').click();await page.waitForFunction(()=>document.querySelector('#execute-stop').disabled&&document.querySelector('#execute-current-panel').getAttribute('aria-busy')==='false');
     assert.match(await page.locator('#execute-goal-label').innerText(),/数学[\s\S]*15 \/ 60/,'停止后采用真实累计');
     await page.reload();await page.locator('#execution-controls-fab').click();await root.waitFor();assert.match(await page.locator('#execute-goal-label').innerText(),/数学[\s\S]*15 \/ 60/);
-    await page.goto(base+'/execute?date=2026-10-19');await page.locator('#history-page-title').waitFor();assert(await root.isHidden(),'跨日不显示旧进度');
+    await page.goto(base+'/execute?date=2026-10-19');await page.locator('.history-date time').waitFor();assert(await root.isHidden(),'跨日不显示旧进度');
     assert.deepEqual(errors,[]);console.log('PASS: 按实际圆角周长顺时针目标边框、同卡吸顶与滚动、五视口和动态高度、累计／休息／超额／零目标／截止／刷新／减少动态效果');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

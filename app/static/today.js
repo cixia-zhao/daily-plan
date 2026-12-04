@@ -9,6 +9,7 @@ if (page === 'today') {
 
   const dateInput = $('#plan-date');
   const dateButton = $('#plan-date-button');
+  const todayButton = $('#plan-jump-today');
   const carryoverButton = $('#carryover-button');
   const carryoverPopover = $('#carryover-popover');
   const carryoverClose = $('#carryover-close');
@@ -19,7 +20,8 @@ if (page === 'today') {
   const carryoverList = $('#carryover-popover-list');
   const requestedDate = new URLSearchParams(location.search).get('date');
   dateInput.value = PlanUI.validDate(requestedDate) ? requestedDate : todayIso();
-  updateDateTrigger(dateButton, dateInput.value);
+  const weekdayFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'short' });
+  renderPlanDate();
 
   let currentPlan = null;
   let swapSourceId = null;
@@ -27,6 +29,20 @@ if (page === 'today') {
   let carryoverInlineState = null;
   let targetEditState = null;
   let targetEditBusy = false;
+  let planLoadSequence = 0;
+
+  function renderPlanDate() {
+    const date = dateInput.value;
+    const [year, month, day] = date.split('-');
+    const weekday = weekdayFormat.format(new Date(`${date}T12:00:00+08:00`));
+    $('#plan-date-caption').textContent = `${year} · ${weekday}`;
+    $('#plan-date-label').textContent = `${Number(month)}月${Number(day)}日`;
+    dateButton.setAttribute('aria-label', `选择日期，当前 ${formatDateLabel(date)}`);
+    const moveFocus = date === todayIso() && document.activeElement === todayButton;
+    todayButton.hidden = date === todayIso();
+    if (moveFocus) dateButton.focus({ preventScroll: true });
+    $('#reset-day').setAttribute('aria-label', `重置 ${formatDateLabel(date)} 的数据`);
+  }
 
   function upcomingSundayIso(fromDate) {
     const anchor = new Date(`${fromDate}T12:00:00+08:00`);
@@ -41,15 +57,8 @@ if (page === 'today') {
     checkinStage.classList.toggle('hidden', showingReview);
     reviewStage.classList.toggle('hidden', !showingReview);
     document.body.classList.toggle('today-list-stage', showingReview);
-    $('#today-page-header .plan-status-actions').classList.toggle('hidden', !showingReview);
-    $('#today-page-header h1').textContent = showingReview
-      ? (currentPlan?.status === 'draft' ? '安排今天' : '今天的清单')
-      : (targetEditState ? '修改目标时长' : '今天的目标');
-    const historical = dateInput.value !== todayIso();
-    if (historical && !targetEditState) {
-      $('#today-page-header h1').textContent = dateInput.value < todayIso() ? '历史计划' : '所选日期计划';
-    }
-    $('#reset-day').textContent = historical ? '重置此日' : '重置今天';
+    $('#adjust-checkin').classList.toggle('hidden', !showingReview || currentPlan?.status !== 'draft');
+    $('#today-page-title').textContent = targetEditState ? '修改目标时长' : '计划';
     if (showingReview) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -293,17 +302,12 @@ if (page === 'today') {
 
   function renderSubmitButton(plan) {
     const button = $('#open-execution-desk');
-    const badge = $('#plan-status');
     if (plan.status === 'draft') {
       button.classList.add('hidden');
-      badge.className = 'status';
-      badge.textContent = '草稿';
     } else {
       button.className = 'primary btn-submit';
       button.disabled = false;
       button.textContent = dateInput.value === todayIso() ? '进入执行台' : '查看当日执行记录';
-      badge.className = 'status plan-confirmed-status';
-      badge.textContent = '计划已安排';
     }
   }
 
@@ -397,12 +401,9 @@ if (page === 'today') {
     $('#sub-route-details').open = true;
     selectPlanRoute('main');
     renderSubmitButton(plan);
-    $('#plan-title').textContent = plan.status === 'draft' ? '安排今天' : '今天的清单';
-    $('#plan-day-caption').textContent = `${formatDateLabel(plan.date || dateInput.value)} · ${plan.status === 'draft' ? '草稿' : '已安排'}`;
     $('#draft-actions').classList.remove('hidden');
     $('#save-draft').classList.toggle('hidden', plan.status !== 'draft');
     $('#approve-plan').classList.toggle('hidden', plan.status !== 'draft');
-    $('#adjust-checkin').classList.toggle('hidden', plan.status !== 'draft');
     $('#degraded-notice').classList.toggle('hidden', !plan.degraded_reason);
     $('#method-list').innerHTML = plan.methods.map(method => `<li>${esc(method)}</li>`).join('');
 
@@ -759,10 +760,9 @@ if (page === 'today') {
   }
 
   function configureTargetForm(editing) {
-    $('#checkin-title').textContent = editing ? '各项目目标时长' : dateInput.value === todayIso() ? '填写今天的目标' : '填写此日目标';
     $('#target-edit-note').hidden = !editing;
     $('#cancel-target-edit').hidden = !editing;
-    $('#checkin-submit > span').textContent = editing ? '保存并返回清单' : '生成今天的草稿';
+    $('#checkin-submit > span').textContent = editing ? '保存并返回清单' : '生成草稿';
     $('#checkin-submit .checkin-next').hidden = editing;
     $('#morning-energy-field').hidden = editing || !settings?.show_energy_selector;
     $('#morning-day-type-field').hidden = editing || !settings?.show_day_type_selector;
@@ -797,8 +797,7 @@ if (page === 'today') {
     renderMorningTargets(currentPlan.tasks.filter(task => !task.is_sub));
     setTodayStage('checkin');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    $('#checkin-title').tabIndex = -1;
-    $('#checkin-title').focus({ preventScroll: true });
+    $('#today-page-title').focus({ preventScroll: true });
     window.PlanUI?.enter($('#today-checkin-stage'), -1);
   }
 
@@ -806,7 +805,7 @@ if (page === 'today') {
     targetEditBusy = busy;
     $('#checkin-form').setAttribute('aria-busy', String(busy));
     $$('#checkin-form input, #checkin-form select, #checkin-form button').forEach(node => { node.disabled = busy; });
-    [dateButton, $('#reset-day'), $('#restore-reset'), carryoverButton].forEach(node => {
+    [dateButton, todayButton, $('#reset-day'), $('#restore-reset'), carryoverButton].forEach(node => {
       if (node) node.disabled = busy;
     });
   }
@@ -850,8 +849,12 @@ if (page === 'today') {
   }
 
   async function loadPlanForDate() {
-    PlanUI.setDate(dateInput.value);
-    history.replaceState(null, '', `/?date=${encodeURIComponent(dateInput.value)}`);
+    const date = dateInput.value;
+    const sequence = ++planLoadSequence;
+    renderPlanDate();
+    PlanUI.setDate(date);
+    history.replaceState(null, '', `/?date=${encodeURIComponent(date)}`);
+    refreshResetRecovery(null);
     loadTargetHistory();
     cancelSwap();
     targetEditState = null;
@@ -862,33 +865,35 @@ if (page === 'today') {
     $('#time-summary').classList.add('hidden');
     updateTimeSummary();
     try {
-      renderPlan(await api(`/api/daily-plans/${dateInput.value}`));
+      const plan = await api(`/api/daily-plans/${date}`);
+      if (sequence === planLoadSequence) renderPlan(plan);
     } catch (error) {
-      if (error.status !== 404) toast(error.message);
+      if (sequence === planLoadSequence && error.status !== 404) toast(error.message);
     }
-    await refreshResetRecovery(dateInput.value, async () => {
-      await loadPlanForDate();
+    if (sequence !== planLoadSequence) return;
+    await refreshResetRecovery(date, async () => {
+      if (date === dateInput.value) await loadPlanForDate();
       await loadCarryovers();
     });
   }
 
+  async function selectPlanDate(nextDate) {
+    if (targetEditBusy || nextDate === dateInput.value) return;
+    if (targetEditState && $$('[data-target-task-id]').some(input => Number(input.value) !== targetEditState.tasks.find(task => task.id === Number(input.dataset.targetTaskId))?.estimated_minutes)) {
+      if (!await confirmAction('尚未保存的目标时长会丢弃，原清单保持不变。', { title: '放弃修改并切换日期？', confirmLabel: '放弃并切换' })) return;
+    }
+    dateInput.value = nextDate;
+    await loadPlanForDate();
+  }
+
   $('#reset-day').onclick = async () => {
+    const date = dateInput.value;
     try {
-      const result = await resetDailyDataFor(dateInput.value);
+      const result = await resetDailyDataFor(date);
       if (!result) return;
-      invalidateCalendarMonth(dateInput.value);
-      cancelSwap();
-      targetEditState = null;
-      configureTargetForm(false);
-      renderMorningTargets();
-      currentPlan = null;
-      setTodayStage('checkin');
-      $('#time-summary').classList.add('hidden');
+      invalidateCalendarMonth(date);
+      if (date === dateInput.value) await loadPlanForDate();
       await loadCarryovers();
-      await refreshResetRecovery(dateInput.value, async () => {
-        await loadPlanForDate();
-        await loadCarryovers();
-      });
       toast(result.message);
     } catch (error) {
       toast(error.message);
@@ -910,7 +915,7 @@ if (page === 'today') {
     closeGoalSuggestions();
     const submit = event.submitter;
     if (currentPlan?.status === 'draft') {
-      const confirmed = await confirmAction('重新生成会覆盖当前未确认草稿。', { title: '重新生成今天的草稿？', confirmLabel: '重新生成' });
+      const confirmed = await confirmAction('重新生成会覆盖当前未确认草稿。', { title: '重新生成草稿？', confirmLabel: '重新生成' });
       if (!confirmed) return;
     }
     submit.disabled = true;
@@ -932,7 +937,7 @@ if (page === 'today') {
       toast(error.message);
     } finally {
       submit.disabled = false;
-      submit.firstElementChild.textContent = '生成今天的草稿';
+      submit.firstElementChild.textContent = '生成草稿';
     }
   };
 
@@ -984,15 +989,8 @@ if (page === 'today') {
       renderMorningTargets();
       $('#morning-energy-field').hidden = !settings.show_energy_selector;
       $('#morning-day-type-field').hidden = !settings.show_day_type_selector;
-      bindSharedCalendarTrigger(dateButton, () => dateInput.value, async nextDate => {
-        if (targetEditBusy || nextDate === dateInput.value) return;
-        if (targetEditState && $$('[data-target-task-id]').some(input => Number(input.value) !== targetEditState.tasks.find(task => task.id === Number(input.dataset.targetTaskId))?.estimated_minutes)) {
-          if (!await confirmAction('尚未保存的目标时长会丢弃，原清单保持不变。', { title: '放弃修改并切换日期？', confirmLabel: '放弃并切换' })) return;
-        }
-        dateInput.value = nextDate;
-        updateDateTrigger(dateButton, nextDate);
-        await loadPlanForDate();
-      }, '选择今天页日期');
+      bindSharedCalendarTrigger(dateButton, () => dateInput.value, selectPlanDate, '选择计划日期');
+      todayButton.onclick = () => selectPlanDate(todayIso());
       await Promise.all([loadCarryovers(), loadPlanForDate()]);
     })
     .catch(error => toast(error.message));

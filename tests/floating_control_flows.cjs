@@ -38,6 +38,10 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
       assert(box.width >= 44 && box.height >= 44);
       assert(Math.abs(box.x + box.width - (width - 16)) < 2, '初始入口靠右并留出边距');
       assert(box.y + box.height <= height - 16);
+      if (width < 760) {
+        const nav = await page.locator('.site-header').boundingBox();
+        assert(box.y + box.height <= nav.y - 16, '悬浮入口位于底部导航上方');
+      }
       await page.evaluate(() => {
         const spacer = document.createElement('div');
         spacer.id = 'floating-test-spacer';

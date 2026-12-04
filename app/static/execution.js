@@ -286,12 +286,14 @@ if (page === 'execute' || $('#execution-overlay')) {
     const style = getComputedStyle(controlsFab);
     const safe = edge => parseFloat(style.getPropertyValue(`--fab-safe-${edge}`)) || 0;
     const left = offsetX + 16 + safe('left');
-    const top = Math.max(offsetY + 16 + safe('top'), (header?.getBoundingClientRect().bottom || 0) + 12);
+    const bottomNavHeight = parseFloat(style.getPropertyValue('--bottom-nav-height')) || 0;
+    const headerBottom = bottomNavHeight ? 0 : header?.getBoundingClientRect().bottom || 0;
+    const top = Math.max(offsetY + 16 + safe('top'), headerBottom + 12);
     return {
       left,
       right: Math.max(left, offsetX + (viewport?.width || innerWidth) - controlsFab.offsetWidth - 16 - safe('right')),
       top,
-      bottom: Math.max(top, offsetY + (viewport?.height || innerHeight) - controlsFab.offsetHeight - 22 - safe('bottom')),
+      bottom: Math.max(top, offsetY + (viewport?.height || innerHeight) - controlsFab.offsetHeight - 22 - safe('bottom') - bottomNavHeight),
     };
   }
 
@@ -470,13 +472,14 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   function updateExecutionOffsets() {
     if (!header) return;
-    const headerHeight = header.getBoundingClientRect().height;
+    const headerHeight = getComputedStyle(header).position === 'fixed' ? 0 : header.getBoundingClientRect().height;
     document.documentElement.style.setProperty('--execution-header-height', `${headerHeight}px`);
     document.body.style.setProperty('--execution-scroll-offset', `${headerHeight + 12}px`);
   }
   const executionResize = new ResizeObserver(updateExecutionOffsets);
   if (header) executionResize.observe(header);
   if (currentPanel) executionResize.observe(currentPanel);
+  window.addEventListener('resize', updateExecutionOffsets);
 
   function updateTimingControls() {
     const active = executionState?.active_segment;

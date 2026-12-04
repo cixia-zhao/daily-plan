@@ -28,13 +28,44 @@ window.PlanUI = (() => {
     new ResizeObserver(()=>indicator(group)).observe(group);select(selected,false);
     return {select,get selected(){return selected;}};
   }
-  const links=[...document.querySelectorAll('.primary-nav>a')],nav=document.querySelector('.primary-nav');
-  const current=document.body.dataset.page==='weekly'?'review':document.body.dataset.page==='execution-history'?'execute':document.body.dataset.page;
-  const active=links.find(a=>a.dataset.nav===current);if(active)active.setAttribute('aria-current','page');
-  if(nav){const line=document.createElement('span');line.className='primary-nav-indicator';line.setAttribute('aria-hidden','true');nav.append(line);new ResizeObserver(()=>indicator(nav,'[aria-current=page]','.primary-nav-indicator')).observe(nav);indicator(nav,'[aria-current=page]','.primary-nav-indicator');if(!active)line.hidden=true;}
-  try {const from=JSON.parse(sessionStorage.getItem('daily-plan:navigation')||'null');sessionStorage.removeItem('daily-plan:navigation');if(from&&Date.now()-from.at<10000){document.documentElement.style.setProperty('--surface-shift',`${from.direction*18}px`);document.querySelector('main')?.classList.add('surface-enter');const prior=links.find(a=>a.dataset.nav===from.from),line=nav?.querySelector('.primary-nav-indicator');if(prior&&line){line.style.transition='none';line.style.transform=`translateX(${prior.offsetLeft}px)`;void line.offsetWidth;line.style.transition='';requestAnimationFrame(()=>indicator(nav,'[aria-current=page]','.primary-nav-indicator'));}}}
-  catch {/* 受限存储不影响普通链接跳转。 */}
-  document.querySelectorAll('.site-header a').forEach(a=>a.addEventListener('click',event=>{if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;const target=new URL(a.href,location.href);if(target.origin!==location.origin)return;const order=['today','execute','review','gpt-workbench','settings'],next=a.dataset.nav||'today';try{sessionStorage.setItem('daily-plan:navigation',JSON.stringify({at:Date.now(),from:current,direction:order.indexOf(next)>=order.indexOf(current)?1:-1}));}catch{}}));
+  const nav = document.querySelector('.primary-nav');
+  const links = [...document.querySelectorAll('.primary-nav > a, .more-list a[data-nav]')];
+  if (nav) {
+    const line = document.createElement('span');
+    line.className = 'primary-nav-indicator';
+    line.setAttribute('aria-hidden', 'true');
+    nav.append(line);
+    const updateIndicator = () => indicator(nav, '[aria-current]', '.primary-nav-indicator');
+    new ResizeObserver(updateIndicator).observe(nav);
+    const current = nav.querySelector('[aria-current]')?.dataset.nav;
+    line.hidden = !current;
+    updateIndicator();
+    try {
+      const from = JSON.parse(sessionStorage.getItem('daily-plan:navigation') || 'null');
+      sessionStorage.removeItem('daily-plan:navigation');
+      if (from && Date.now() - from.at < 10000 && !reduced()) {
+        enter(document.querySelector('main'), from.direction);
+        const prior = links.find(link => link.dataset.nav === from.from);
+        if (prior) {
+          line.style.transition = 'none';
+          line.style.transform = `translateX(${prior.offsetLeft}px)`;
+          void line.offsetWidth;
+          line.style.transition = '';
+          requestAnimationFrame(updateIndicator);
+        }
+      }
+    } catch {/* 受限存储不影响普通链接跳转。 */}
+    const order = [...nav.querySelectorAll('a')].map(link => link.dataset.nav);
+    document.querySelectorAll('.site-header a').forEach(link => link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      const target = link.dataset.nav || 'today';
+      if (target === current) return;
+      const direction = order.indexOf(target) >= order.indexOf(current) ? 1 : -1;
+      try {
+        sessionStorage.setItem('daily-plan:navigation', JSON.stringify({ at: Date.now(), from: current, direction }));
+      } catch {/* 链接仍可正常跳转。 */}
+    }));
+  }
   function validDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
     const date=new Date(value+'T12:00:00');
@@ -43,9 +74,13 @@ window.PlanUI = (() => {
   function setDate(value) {
     if (!validDate(value)) return;
     const today = todayIso();
-    const paths={today:'/?date=',execute:'/execute?date=',review:'/review?date='};
-    links.forEach(link=>{if(paths[link.dataset.nav])link.href=paths[link.dataset.nav]+encodeURIComponent(value);});
-    document.querySelectorAll('[data-return-today]').forEach(link=>link.hidden=value===today);
+    const paths = { today: '/', execute: '/execute', review: '/review', more: '/more', settings: '/settings', 'gpt-workbench': '/gpt-workbench' };
+    const primary = ['today', 'execute', 'review'];
+    links.forEach(link => {
+      const key = link.dataset.nav;
+      const query = value !== today || primary.includes(key) ? `?date=${encodeURIComponent(value)}` : '';
+      if (paths[key]) link.href = paths[key] + query;
+    });
   }
   setDate(new URLSearchParams(location.search).get('date') || todayIso());
   return {enter,indicator,tabs,setDate,validDate};

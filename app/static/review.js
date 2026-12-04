@@ -80,8 +80,6 @@ if (page === 'review') {
     }
   }
 
-  const dateInput = $('#review-date');
-  const dateButton = $('#review-date-button');
   const form = $('#daily-review-form');
   const labels = ['周一','周二','周三','周四','周五','周六','周日'];
   const reviewTabs = $$('.review-section-tab');
@@ -221,9 +219,6 @@ if (page === 'review') {
     $('#daily-execution-board').classList.toggle('hidden', !hasExecution);
     renderTaskExecutionBoard($('#daily-execution-details'), result.task_execution_board, '');
     $('#sunday-weekly-guide').hidden = weekday(result.date) !== 6 || settings.weekly_review_mode === 'replace_day';
-    $('#reset-day').textContent = '重置';
-    $('#reset-day').setAttribute('aria-label',result.date === todayIso() ? '重置今天' : '重置这一天');
-    $('#reset-day').title = `重置 ${result.date}`;
   }
 
   function renderWeeklyMetrics(result) {
@@ -326,19 +321,11 @@ if (page === 'review') {
     link.textContent = selectedScope === 'weekly' ? `查看${labels[replacement]}的日复盘` : '返回周复盘';
     link.disabled = selectedScope === 'weekly' && result.days[replacement].date > todayIso();
     link.onclick = () => navigate(selectedScope === 'weekly' ? result.days[replacement].date : selectedDate, selectedScope === 'weekly' ? 'daily' : 'weekly');
-    $('#review-week-range').textContent = `${result.start_date.replaceAll('-','/')} — ${result.end_date.replaceAll('-','/')}`;
-    $('#review-week-range').hidden = true;
-    $('#review-page-title').textContent = selectedScope === 'weekly' ? '周复盘' : '日复盘';
     const inProgress = result.start_date <= todayIso() && todayIso() <= result.end_date;
-    $('#review-selected-label').textContent = selectedScope === 'weekly' ? '周复盘 · 整周' : `${labels[weekday(selectedDate)]} · ${selectedDate.replaceAll('-','/')}`;
+    $('#review-selected-label').textContent = selectedScope === 'weekly' ? `${formatDateLabel(result.start_date)} — ${formatDateLabel(result.end_date)}` : `${labels[weekday(selectedDate)]} · ${selectedDate.replaceAll('-','/')}`;
     const periodStatus = $('#review-period-status');
     periodStatus.hidden = selectedScope !== 'weekly';
     periodStatus.textContent = inProgress ? '本周进行中 · 统计截至今天' : result.start_date > todayIso() ? '这一周尚未开始' : '整周已结束';
-    if (selectedScope === 'weekly') {
-      dateButton.textContent = `${result.start_date.slice(5).replace('-','/')} — ${result.end_date.slice(5).replace('-','/')}`;
-      dateButton.title = `${result.start_date} 至 ${result.end_date}`;
-      dateButton.setAttribute('aria-label',`周复盘 ${result.start_date} 至 ${result.end_date}，选择日期定位整周`);
-    }
     $('#review-next-week').disabled = dateOffset(result.start_date,7) > todayIso();
     $('#review-workspace-content').setAttribute('aria-labelledby',active?.id || 'review-selected-label');
   }
@@ -371,9 +358,7 @@ if (page === 'review') {
     const direction=dateValue>=selectedDate?1:-1;
     if(moving)window.DailyPlanRecords?.close();
     selectedDate = dateValue; selectedScope = scope;
-    dateInput.value = dateValue; updateDateTrigger(dateButton, dateValue);
     PlanUI.setDate(dateValue);
-    $('#review-execution-link').href='/execute?date='+encodeURIComponent(dateValue);
     $('#review-loading').hidden = false;
     $('#review-loading').textContent = '正在读取记录…';
     $('#review-retry').hidden = true;
@@ -391,11 +376,6 @@ if (page === 'review') {
       ['data','reflection'].forEach(panel => {
         $(`#daily-${panel}-content`).hidden = scope !== 'daily';
         $(`#weekly-${panel}-content`).hidden = scope !== 'weekly';
-      });
-      $('#reset-day').hidden = scope !== 'daily';
-      refreshResetRecovery(scope === 'daily' ? dateValue : null,async()=>{
-        dailyDrafts.set(dateValue,{});persistDraft('daily',dateValue);
-        if (selectedScope === 'daily' && selectedDate === dateValue) await loadWorkspace(dateValue,'daily',false);
       });
       renderWeeklyProgress(week);
       loaded = {date:dateValue, scope, end:week.end_date, readAt:new Date().toISOString()};
@@ -447,19 +427,6 @@ if (page === 'review') {
       toast(`${target} 的复盘已保存`);
     });
   };
-  $('#reset-day').onclick = () => withButton($('#reset-day'), async () => {
-    const target = loaded?.date;
-    if (!target || loaded.scope !== 'daily') return;
-    if (!(await resetDailyDataFor(target))) return;
-    dailyDrafts.set(target,{});persistDraft('daily',target);
-    for (const group of ['review','dailyGPT']) {
-      saveMessages.delete(`daily:${target}:${group}`);
-      saveErrors.delete(`daily:${target}:${group}`);
-    }
-    invalidateCalendarMonth(target);
-    if (selectedDate === target && selectedScope === 'daily') await loadWorkspace(target,'daily',false);
-    toast('这一天的数据已清空');
-  });
   $('#copy-daily-gpt-prompt').onclick = () => withButton($('#copy-daily-gpt-prompt'), async () => {
     const result = await loadDailyReview(loaded.date);
     await navigator.clipboard.writeText(result.gpt_prompt_text);toast('已复制到剪贴板');
@@ -510,7 +477,6 @@ if (page === 'review') {
 
   ensureSettings().then(async () => {
     if (!query.has('scope') && !openRequestedRecords && settings.weekly_review_mode === 'replace_day' && weekday(selectedDate) === Number(settings.weekly_review_day)) selectedScope = 'weekly';
-    await bindSharedCalendarTrigger(dateButton,()=>selectedDate,nextDate => navigate(nextDate,settings.weekly_review_mode === 'replace_day' && weekday(nextDate) === Number(settings.weekly_review_day) ? 'weekly' : 'daily'),'选择复盘日期');
     await loadWorkspace(selectedDate,selectedScope,false);
     moveTabIndicator();
   }).catch(error => toast(error.message));

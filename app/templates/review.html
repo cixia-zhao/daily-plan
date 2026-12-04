@@ -3,23 +3,11 @@
 {% block page %}review{% endblock %}
 {% block content %}
 {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
-<section class="hero compact">
-  <div><h1 id="review-page-title">日复盘</h1><p id="review-week-range" hidden></p><p id="review-period-status" class="review-period-status" hidden></p></div>
-  <div class="date-actions">
-    <a class="return-today" data-return-today href="/return-today" hidden>回到今天</a>
-    <button id="reset-day" class="danger-soft reset-day-button" type="button" aria-label="重置今天">重置</button>
-    <button id="restore-reset" class="ghost-button" type="button" hidden aria-label="恢复重置前记录">恢复记录</button>
-    <div class="date-chip date-chip-button">
-      <button id="review-date-button" class="date-trigger" type="button"></button>
-      <input id="review-date" type="hidden">
-    </div>
-  </div>
-</section>
-
+<h1 class="sr-only">复盘</h1>
 <section class="review-date-sheet" aria-label="日期与复盘内容">
 <section class="review-week-navigation" aria-label="本周复盘导航">
   <div class="review-week-heading">
-    <span id="review-selected-label">正在读取…</span>
+    <div class="review-week-context"><span id="review-selected-label">正在读取…</span><p id="review-period-status" class="review-period-status" hidden></p></div>
     <div class="review-week-actions">
       <button id="review-prev-week" class="ui-icon-button" type="button" aria-label="上一周" title="上一周"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#back"></use></svg></button>
       <button id="review-this-week" class="ghost-button" type="button">本周</button>
@@ -33,7 +21,7 @@
 <button id="replacement-day-link" class="ghost-button replacement-day-link" type="button" hidden>查看该天日复盘</button>
 <p id="review-loading" class="muted" role="status" hidden>正在读取记录…</p>
 <button id="review-retry" class="ghost-button load-retry" type="button" hidden>重新读取</button>
-<div id="review-workspace-content" role="tabpanel" aria-labelledby="review-selected-label">
+<div id="review-workspace-content" class="is-loading" aria-busy="true" role="tabpanel" aria-labelledby="review-selected-label">
 <div id="daily-save-summary" class="review-save-summary" role="status"><span id="daily-record-status">正在读取记录…</span><span id="daily-review-state">正在读取复盘…</span></div>
 <div class="review-section-tabs" role="tablist" aria-label="复盘内容">
   <span class="review-tab-indicator" aria-hidden="true"></span>
@@ -51,7 +39,6 @@
   <div id="daily-execution-board-empty" class="muted">这一天还没有执行记录。</div>
   <div id="daily-execution-board"><div id="daily-project-chart"></div><details class="review-task-detail"><summary>任务明细 · 有效细分、分心与休息</summary><div id="daily-execution-details" class="execution-board-grid"></div></details></div>
 </section>
-<a id="review-execution-link" class="ghost-button review-execution-link" href="/execute">查看当日执行记录</a>
 <button id="review-records-open" class="ghost-button review-records-open" type="button">编辑时间记录 <span aria-hidden="true">↗</span></button>
 <section id="daily-time-summary" class="time-summary-section" aria-label="当天已记录时间去向"></section>
 <p id="daily-word-count-summary" class="learning-outcome-summary" hidden></p>

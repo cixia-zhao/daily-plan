@@ -1,19 +1,21 @@
 {% extends "base.html" %}
-{% block title %}今天 · 今日航线{% endblock %}
+{% block title %}计划 · 今日航线{% endblock %}
 {% block page %}today{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/today.css?v={{ static_version('today.css') }}">{% endblock %}
 {% block content %}
-<section id="today-page-header" class="hero">
-  <div><h1>今天的目标</h1><p>填写各项目目标，查看合计，确认后记录实际做了什么。</p></div>
-  <div class="date-actions">
-    <div class="today-secondary-actions">
-    <a class="return-today" data-return-today href="/return-today" hidden>回到今天</a>
-    <button id="reset-day" class="danger-soft reset-day-button" type="button">重置今天</button>
-    <button id="restore-reset" class="ghost-button" type="button" hidden>恢复重置前记录</button>
+{% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
+{% macro icon(name) %}<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#{{ name }}"></use></svg>{% endmacro %}
+<h1 id="today-page-title" class="sr-only" tabindex="-1">计划</h1>
+<div id="today-page-header" class="plan-toolbar" role="group" aria-label="计划操作">
+  <input id="plan-date" type="hidden">
+  <div class="plan-edition">
+    <button id="plan-date-button" class="plan-tool" type="button" aria-haspopup="dialog">
+      <span id="plan-date-caption" class="plan-date-caption"></span>
+      <span class="plan-date-display"><span id="plan-date-label">选择日期</span>{{ icon('down') }}</span>
+    </button>
     <div class="carryover-entry">
-      <button id="carryover-button" class="ghost-button carryover-button" type="button" aria-haspopup="dialog" aria-expanded="false">
-        <svg class="today-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h16v16H4zM4 14h4l2 3h4l2-3h4"/></svg>
-        <span class="carryover-button-label">待审池</span>
+      <button id="carryover-button" class="plan-tool carryover-button" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <span class="carryover-button-label">待审池</span>{{ icon('link-out') }}
         <span id="carryover-dot" class="carryover-dot hidden" aria-hidden="true"></span>
       </button>
       <div id="carryover-popover" class="carryover-popover hidden" role="dialog" aria-label="待审池" aria-hidden="true">
@@ -26,22 +28,20 @@
         <div id="carryover-popover-list" class="stack"></div>
       </div>
     </div>
-    <div class="plan-status-actions hidden"><span id="plan-status" class="status">草稿</span><button id="adjust-checkin" class="ghost-button hidden" type="button">修改目标时长</button></div>
-    </div>
-    <div class="date-chip date-chip-button">
-      <svg class="today-date-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/></svg>
-      <button id="plan-date-button" class="date-trigger" type="button"></button>
-      <input id="plan-date" type="hidden">
-    </div>
   </div>
-</section>
+  <div class="plan-day-actions" role="group" aria-label="日期操作">
+    <button id="plan-jump-today" class="plan-tool" type="button" hidden>回到今天</button>
+    <button id="reset-day" class="plan-tool" type="button" aria-label="重置所选日期">重置</button>
+    <button id="restore-reset" class="plan-tool" type="button" hidden>恢复记录</button>
+    <button id="adjust-checkin" class="plan-tool hidden" type="button">修改目标时长</button>
+  </div>
+</div>
 
 <div id="today-checkin-stage">
-<section class="panel checkin-panel">
-  <div class="section-heading"><div><h2 id="checkin-title">填写今天的目标</h2></div></div>
+<section class="panel checkin-panel" aria-labelledby="today-page-title">
   <p id="target-edit-note" class="target-edit-note" hidden>修改本次清单的目标时长，其他安排保持不变。</p>
   <form id="checkin-form" novalidate>
-    <h3>今天想做到多少？</h3><div id="morning-targets" class="form-grid"></div><p id="morning-total" class="time-summary">计划合计 0 分</p>
+    <div id="morning-targets" class="form-grid"></div><p id="morning-total" class="time-summary">计划合计 0 分</p>
     <fieldset id="morning-energy-field" hidden><legend>精力档</legend><div class="segmented">
       <label><input type="radio" name="energy" value="minimum"><span>保底<small>只求不断线</small></span></label>
       <label><input type="radio" name="energy" value="normal" checked><span>普通<small>稳稳推进</small></span></label>
@@ -53,7 +53,7 @@
     <p id="target-edit-error" class="target-edit-error" role="alert" hidden></p>
     <div class="checkin-actions">
       <button id="cancel-target-edit" class="ghost-button" type="button" hidden>取消</button>
-      <button id="checkin-submit" class="primary wide" type="submit"><span>生成今天的草稿</span><span class="checkin-next" aria-hidden="true">→</span></button>
+      <button id="checkin-submit" class="primary wide" type="submit"><span>生成草稿</span><span class="checkin-next" aria-hidden="true">→</span></button>
     </div>
   </form>
 </section>
@@ -61,10 +61,9 @@
 
 <div id="today-review-stage" class="hidden">
 <section id="plan-section" class="today-plan-shell">
-  <div class="section-heading"><div><p id="plan-day-caption" class="plan-day-caption"></p><h2 id="plan-title">安排今天</h2></div></div>
   <div id="degraded-notice" class="notice hidden">AI 暂时没有成功响应，当前使用稳定的本地规则版。</div>
 
-  <aside class="plan-overview" aria-label="今日目标概览">
+  <aside class="plan-overview" aria-label="目标概览">
     <div><span class="overview-label">目标合计</span><strong id="plan-total-display">0 <small>分钟</small></strong></div>
     <p id="plan-main-count" class="overview-count"></p>
     <div class="overview-note"><p>实际时间在执行台记录。<br>未安排的活动也可以开始。</p></div>

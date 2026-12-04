@@ -444,12 +444,6 @@ async function fetchCalendarMonth(monthKey) {
   return calendarCache[monthKey];
 }
 
-function updateDateTrigger(button, dateValue) {
-  if (!button) return;
-  button.textContent = formatDateLabel(dateValue);
-  button.setAttribute('aria-label', `选择日期，当前 ${formatDateLabel(dateValue)}`);
-}
-
 function closeCalendar() {
   const modal = $('#calendar-modal');
   if (!modal) return;

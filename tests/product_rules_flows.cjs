@@ -23,26 +23,27 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw Err
   assert.equal((await api(`daily-execution/${day}`)).tasks[0].completed,true);
   await api('daily-reviews','POST',{date:day,effective_method:'保留的复盘正文',tomorrow_focus:'恢复后继续'});
   const ready=()=>page.waitForFunction(()=>document.querySelector('#review-workspace-content')?.getAttribute('aria-busy')==='false');
-  await page.goto(`${base}/review?date=2026-10-14`);await ready();
-  await page.locator('#review-date-button').click();
+  await page.goto(`${base}/?date=2026-10-14`);
+  await page.locator('#plan-date-button').click();
   const old=page.locator(`.calendar-day[data-date="${day}"]`);
   assert.equal(await old.isDisabled(),false);
   assert.equal(await page.locator('.calendar-day[data-date="2026-10-11"]').isDisabled(),true);
-  await old.click();await ready();
-  await page.waitForFunction(()=>document.querySelector('#review-date').value==='2026-10-12');
+  await old.click();await page.waitForURL('**/?date='+day);
+  await page.locator('.primary-nav [data-nav=review]').click();await ready();
   assert.equal(await page.locator('#daily-main-actual').innerText(),'实际 10 分');
+  await page.locator('.primary-nav [data-nav=today]').click();await page.locator('#open-execution-desk').waitFor();
   await page.locator('#reset-day').click();
   assert.match(await page.locator('#confirm-message').innerText(),/分钟录入.*自动保存快照/);
   await page.locator('#confirm-cancel').click();assert.equal((await api(`daily-execution/${day}`)).segments.length,2);
   await page.locator('#reset-day').click();await page.locator('#confirm-accept').click();
-  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('这一天的数据已清空'));
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('数据已清空'));
   await page.locator('#restore-reset').waitFor({state:'visible'});
   assert.equal((await api(`daily-review/${day}`)).status,null);
-  await page.reload();await ready();await page.locator('#restore-reset').waitFor({state:'visible'});
+  await page.reload();await page.locator('#restore-reset').waitFor({state:'visible'});
   for(const width of [360,390,768,1024]){
    await page.setViewportSize({width,height:844});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   const heading=await page.locator('h1').boundingBox();assert(heading.height<50,'恢复入口不能把标题挤成竖排');
+   const date=await page.locator('#plan-date-button').boundingBox();assert(date.height>=44,'恢复入口保留日期触控区');
    const rect=await page.locator('#restore-reset').boundingBox();assert(rect.height>=44 && rect.x>=0 && rect.x+rect.width<=width,JSON.stringify({width,rect}));
   }
   await page.setViewportSize({width:390,height:844});
@@ -54,7 +55,7 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw Err
   assert.equal((await api(`daily-review/${day}`)).review.effective_method,'保留的复盘正文');
   assert.equal(await page.locator('#restore-reset').isHidden(),true);
 
-  // 今天页同样可恢复；已有新数据时不会覆盖，也不会吞掉快照。
+  // 已有新数据时不会覆盖，也不会吞掉快照。
   await page.goto(base);
   await page.locator('#plan-date-button').click();
   await page.locator(`.calendar-day[data-date="${day}"]`).click();

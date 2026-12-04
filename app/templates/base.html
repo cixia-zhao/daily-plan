@@ -14,28 +14,21 @@
   <link rel="stylesheet" href="/static/ui-controls.css?v={{ static_version('ui-controls.css') }}">
 </head>
 <body data-page="{% block page %}today{% endblock %}" data-icon-sprite="/static/icons/ui.svg?v={{ static_version('icons/ui.svg') }}">
+  {% set current_page = self.page() | trim %}
+  {% set current_nav = {'execution-history': 'execute', 'weekly': 'review', 'settings': 'more', 'gpt-workbench': 'more'}.get(current_page, current_page) %}
+  {% set nav_items = [('today', '/', '计划', 'nav-plan'), ('execute', '/execute', '执行', 'nav-execute'), ('review', '/review', '复盘', 'nav-review'), ('more', '/more', '更多', 'nav-more')] %}
+  {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
   {% if request.app.state.ui_preview | default(false) %}
   <div class="preview-banner" role="status">UI 预览 · 独立测试数据 · 不影响正式网站</div>
   {% endif %}
   <header class="site-header">
     <a class="brand" href="/"><span class="brand-mark">✓</span><span>今日航线</span></a>
-    <nav class="site-nav" aria-label="主导航">
-      <div class="primary-nav">
-        <a href="/" data-nav="today">计划</a>
-        <a href="/execute" data-nav="execute">执行</a>
-        <a href="/review" data-nav="review">复盘</a>
-      </div>
-      <details class="nav-more">
-        <summary>更多<span aria-hidden="true">⌄</span></summary>
-        <div class="nav-more-panel">
-          <a href="/gpt-workbench" data-nav="gpt-workbench">GPT 工作台</a>
-          <a href="/settings" data-nav="settings">设置</a>
-          <button id="pwa-install" class="pwa-install-menu" type="button">安装到桌面</button>
-          {% if request.app.state.auth.required %}
-          <form action="/logout" method="post" class="logout-form"><button type="submit" class="nav-logout">退出登录</button></form>
-          {% endif %}
-        </div>
-      </details>
+    <nav class="primary-nav" aria-label="主导航">
+      {% for key, href, label, icon in nav_items %}
+      <a href="{{ href }}" data-nav="{{ key }}"{% if key == current_nav %} aria-current="{{ 'page' if key == current_page else 'location' }}"{% endif %}>
+        <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#{{ icon }}"></use></svg><span>{{ label }}</span>
+      </a>
+      {% endfor %}
     </nav>
   </header>
   <main>{% block content %}{% endblock %}</main>
@@ -55,6 +48,7 @@
       </div>
     </div>
   </div>
+  {% if current_page == 'today' %}
   <div id="calendar-modal" class="calendar-modal hidden" aria-hidden="true">
     <div class="calendar-backdrop" data-calendar-dismiss></div>
     <div class="calendar-dialog" role="dialog" aria-modal="true" aria-labelledby="calendar-title">
@@ -80,6 +74,7 @@
       </div>
     </div>
   </div>
+  {% endif %}
   <script src="/static/app.js?v={{ static_version('app.js') }}" defer></script>
   <script src="/static/surfaces.js?v={{ static_version('surfaces.js') }}" defer></script>
   <script src="/static/visuals.js?v={{ static_version('visuals.js') }}" defer></script>

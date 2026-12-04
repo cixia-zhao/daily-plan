@@ -12,7 +12,8 @@ def test_history_execution_page_keeps_saved_records(tmp_path):
     before = client.get(f'/api/daily-execution/{day}').json()['segments']
     response = client.get(f'/execute?date={day}', follow_redirects=False)
     assert response.status_code == 200
-    assert 'id="history-page-title"' in response.text
+    assert f'<time datetime="{day}"' in response.text
+    assert 'id="calendar-modal"' not in response.text
     assert 'id="history-task-list"' in response.text
     assert 'inline-records' in response.text
     assert client.get(f'/api/daily-execution/{day}').json()['segments'] == before

@@ -56,7 +56,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await draft.locator('.segment-save').click();await page.locator('#segment-edit-dialog').waitFor({state:'hidden'});
   const recent=(await api(`daily-execution/${day}`)).segments.find(s=>s.started_at.endsWith('10:00:11'));
   const addedRecord=page.locator(`.chronology-record[data-segment-id="${recent.id}"]`);await addedRecord.click();await addedRecord.click();const added=page.locator('#segment-edit-dialog .timeline-card');await added.locator('.segment-delete').click();assert((await api(`daily-execution/${day}`)).segments.some(s=>s.id===recent.id),'删除需要再次确认');await added.locator('.segment-delete').click();await page.locator('#segment-edit-dialog').waitFor({state:'hidden'});assert(!(await api(`daily-execution/${day}`)).segments.some(s=>s.id===recent.id));
-  const ready=()=>page.waitForFunction(()=>document.querySelector('#review-workspace-content')?.getAttribute('aria-busy')==='false'&&document.querySelectorAll('.review-week-step').length>=7);
+  const ready=()=>page.waitForFunction(()=>document.querySelector('#review-workspace-content')?.getAttribute('aria-busy')==='false'&&!document.querySelector('#review-workspace-content').classList.contains('is-loading'));
   await page.goto(`${base}/review?date=${day}`);await ready();await page.locator('#review-reflection-tab').click();
   const field=page.locator('[name=tomorrow_focus]'),status=page.locator('#daily-review-save-status');
   await field.fill('带暂存时间的复盘');
@@ -69,9 +69,9 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.reload();await ready();await page.locator('#review-reflection-tab').click();
   assert.match(await status.innerText(),/复盘已保存到服务器 · 核对于/,'读取时间与保存时间分开');
   await page.locator('.review-week-step[data-scope=weekly]').click();await ready();
-  assert.equal(await page.locator('#review-date').inputValue(),day,'周视图保留日期锚点');
-  assert.equal(await page.locator('#review-date-button').innerText(),'10/12 — 10/18','紧凑显示周范围');
-  assert.match(await page.locator('#review-date-button').getAttribute('aria-label'),/2026-10-12 至 2026-10-18/,'完整年份和日期仍供辅助读取');
+  assert.equal(new URL(page.url()).searchParams.get('date'),day,'周视图保留日期锚点');
+  assert.equal(await page.locator('#review-selected-label').innerText(),'2026/10/12 — 2026/10/18','周范围为只读文字');
+  assert.equal(await page.locator('#calendar-modal').count(),0);
   assert.match(await page.locator('#review-period-status').innerText(),/本周进行中/);
   await page.locator('#review-data-tab').click();
   // 浏览器时间固定用于交互测试；比较范围以服务端的真实截止日为准，不能写死运行日期。
@@ -80,16 +80,14 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   for(const [width,height] of [[360,640],[390,844],[768,1024],[1024,680]]) {
    await page.setViewportSize({width,height});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'周页面无横向溢出');
-   for(const link of await page.locator('.primary-nav>a,.nav-more summary').all()) {const box=await link.boundingBox();assert(box.width>=44&&box.height>=44,'主导航至少44px');}
-   assert(!(await page.locator('#review-week-range').isVisible()),'周范围仅在日期按钮显示，避免标题重叠');
-   const note=await page.locator('#review-period-status').boundingBox();
-   const heading=await page.locator('.hero h1').boundingBox();assert(note.y>=heading.y+heading.height,'进行中提示位于标题下方');
-   const date=await page.locator('#review-date-button').boundingBox();assert(date.x>=0&&date.x+date.width<=width,'日期范围不能裁切');
+   for(const link of await page.locator('.primary-nav>a').all()) {const box=await link.boundingBox();assert(box.width>=44&&box.height>=44,'主导航至少44px');}
+   const context=await page.locator('.review-week-context').boundingBox(),actions=await page.locator('.review-week-actions').boundingBox();
+   assert(context.x+context.width<=actions.x&&actions.x+actions.width<=width,'周范围与切周操作各有空间');
    await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
    await page.evaluate(()=>scrollTo(0,0));
    if(width===390||width===768)await page.screenshot({path:`/tmp/daily-plan-week-range-${width}.png`,fullPage:true});
   }
-  await page.locator('#review-prev-week').click();await ready();assert.match(await page.locator('#review-period-status').innerText(),/整周已结束/);
+  await page.goto(`${base}/review?date=2026-10-11&scope=weekly`);await ready();assert.match(await page.locator('#review-period-status').innerText(),/整周已结束/);
   await page.goto(`${base}/execute?date=${day}`);await page.locator('.chronology-surface').waitFor();await page.locator('.chronology-browse').click();
   for(const [width,height] of [[360,640],[390,844],[768,1024],[1024,680]]) {
    await page.setViewportSize({width,height});await edit();

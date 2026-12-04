@@ -8,9 +8,9 @@ if(!base||new URL(base).hostname!=='127.0.0.1'||!revision?.startsWith('/tmp/dail
  const client=await context.newCDPSession(p),manifest=await client.send('Page.getAppManifest');assert(!manifest.errors.length,JSON.stringify(manifest.errors));const data=JSON.parse(manifest.data);assert.equal(data.name,'今日航线');assert.equal(data.display,'standalone');assert(data.icons.some(i=>i.purpose==='maskable'));
  const health=await (await p.request.get(base+'/api/system/health')).json();assert(health.database_path.startsWith('/tmp/daily-plan-pwa-'));
  const keys=await p.evaluate(async()=>{const cache=await caches.open((await caches.keys()).find(x=>x.startsWith('daily-plan-public-')));return (await cache.keys()).map(x=>new URL(x.url).pathname);});assert(keys.includes('/offline'));assert(keys.every(x=>x==='/offline'||x.startsWith('/static/')),'仅缓存公共资源');
- await p.locator('.nav-more summary').click();await p.locator('#pwa-install').click();await p.locator('#pwa-dialog').waitFor();assert.match(await p.locator('#pwa-dialog-detail').innerText(),/浏览器菜单/);await p.screenshot({path:'/tmp/pwa-install-390.png'});await p.locator('#pwa-dialog-close').click();
+ await p.locator('.primary-nav [data-nav=more]').click();await p.waitForURL('**/more');await p.locator('#pwa-install').click();await p.locator('#pwa-dialog').waitFor();assert.match(await p.locator('#pwa-dialog-detail').innerText(),/浏览器菜单/);await p.screenshot({path:'/tmp/pwa-install-390.png'});await p.locator('#pwa-dialog-close').click();
  // 安装事件只在主动点击后触发原生安装，不自动促装。
- await p.evaluate(()=>{window.installCalls=0;const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>window.installCalls++;event.userChoice=Promise.resolve({outcome:'dismissed'});dispatchEvent(event);});assert.equal(await p.evaluate(()=>window.installCalls),0);await p.locator('.nav-more summary').click();await p.locator('#pwa-install').click();await p.locator('#pwa-dialog-action').click();assert.equal(await p.evaluate(()=>window.installCalls),1);
+ await p.evaluate(()=>{window.installCalls=0;const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>window.installCalls++;event.userChoice=Promise.resolve({outcome:'dismissed'});dispatchEvent(event);});assert.equal(await p.evaluate(()=>window.installCalls),0);await p.locator('#pwa-install').click();await p.locator('#pwa-dialog-action').click();assert.equal(await p.evaluate(()=>window.installCalls),1);
  // 断网不假称已保存、不缓存API；断网导航显示中性页，重新连接回原URL。
  await context.setOffline(true);await p.locator('#pwa-notice').waitFor();assert.match(await p.locator('#pwa-notice').innerText(),/核对/);assert(await p.evaluate(()=>fetch('/api/settings').then(()=>false,()=>true)));
  await p.goto(base+'/execute');await p.getByRole('heading',{name:'暂时无法连接'}).waitFor();await p.screenshot({path:'/tmp/pwa-offline-390.png'});assert.equal(new URL(p.url()).pathname,'/execute');await context.setOffline(false);await p.locator('#execute-panel').waitFor({state:'attached'});assert.equal(new URL(p.url()).pathname,'/execute');
@@ -18,7 +18,7 @@ if(!base||new URL(base).hostname!=='127.0.0.1'||!revision?.startsWith('/tmp/dail
  const failure=process.env.PWA_TEST_FAILURE;assert(failure?.startsWith('/tmp/daily-plan-pwa-'));fs.writeFileSync(failure,'fail');
  await p.goto(base+'/execute?date=2026-10-21#records');await p.getByRole('heading',{name:'暂时无法连接'}).waitFor();
  await p.waitForFunction(()=>document.querySelector('#offline-status').textContent.includes('自动重试'));fs.unlinkSync(failure);
- await p.locator('#history-page-title').waitFor();assert.equal(new URL(p.url()).search,'?date=2026-10-21');assert.equal(new URL(p.url()).hash,'#records');
+ await p.locator('.history-date time').waitFor();assert.equal(new URL(p.url()).search,'?date=2026-10-21');assert.equal(new URL(p.url()).hash,'#records');
  await p.goto(base+'/');await p.locator('[data-target-category=math]').waitFor();await p.locator('[data-target-category=math]').fill('123');
  // 普通页面只检查／同步，不重载表单，不重放写入。
  let unavailable=true;await p.route('**/api/system/health',route=>unavailable?route.fulfill({status:503,body:'temporary unavailable'}):route.continue());

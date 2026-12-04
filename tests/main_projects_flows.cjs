@@ -17,7 +17,12 @@ const base=process.env.DAILY_PLAN_TEST_URL;if(!base||!['127.0.0.1','localhost'].
  for(let i=0;i<3;i++)await row().locator('.main-project-up').click();
  assert.equal(await page.locator('.main-project-row').first().getAttribute('data-project-category'),category);
  for(const width of [360,390,768,1024]){
-  await page.setViewportSize({width,height:844});for(const element of await row().locator('input,button').all()){const box=await element.boundingBox();assert(box.height>=44&&box.width>=44);}
+  await page.setViewportSize({width,height:844});
+  for(const element of await row().locator('input,button').all()){
+   const box=await element.boundingBox();
+   // Chromium 调整移动视口时，44px 的边界值可能出现小于 0.01px 的浮点误差。
+   assert(box.height>=43.99&&box.width>=43.99,JSON.stringify({width,box,control:await element.getAttribute('aria-label')}));
+  }
   const name=await row().locator('[data-main-project-name]').boundingBox();assert(name.width>=120&&name.x>=0&&name.x+name.width<=width);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if([390,768].includes(width))await page.screenshot({path:`/tmp/daily-plan-main-project-settings-${width}.png`,fullPage:true});
  }

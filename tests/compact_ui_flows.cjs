@@ -26,40 +26,37 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
       await page.setViewportSize(size);
       for (const path of [`/?date=${date}`,`/execute?date=${date}`,'/review','/weekly']) {
         await page.goto(`${baseUrl}${path}`);
-        const executing=path.startsWith('/execute');
-        if(executing){await page.locator('#execute-panel').waitFor();assert.equal(await page.locator('#execute-date-button,.hero').count(),0);continue;}
-        const trigger = page.locator(executing?'#execute-date-button':'.hero .date-trigger');
-        await trigger.waitFor({state:'visible'});
-        await page.waitForFunction(selector=>!!document.querySelector(selector).textContent,executing?'#execute-date-button':'.hero .date-trigger');
-        const chip = await page.locator(executing?'.execution-controls-heading .date-chip':'.hero .date-chip').boundingBox();
-        if(executing){assert.equal(await page.locator('.hero').count(),0);assert(chip.height>=44,'面板内日期仍可触控');}
-        else {
-          const hero = await page.locator('.hero').boundingBox();
-          assert(Math.abs(chip.x + chip.width - hero.x - hero.width) <= 1, `${path} 日期未右对齐`);
-          assert(Math.abs(chip.y - hero.y) <= 1, `${path} 日期未置于顶部`);
-          assert.equal(await page.locator('.hero .date-chip > span').count(), 0);
-        }
-        if (size.width < 760 && path.startsWith('/?')) {
-          await page.locator('#plan-section').waitFor({state:'visible'});
-          const title = await page.locator('#today-page-header h1').boundingBox();
-          assert(title, '手机清单标题应出现在顶部');
-          assert(Math.max(title.y, chip.y) < Math.min(title.y + title.height, chip.y + chip.height), '手机清单标题和日期应在同一行');
-          assert(title.x + title.width <= chip.x, '手机清单标题不能被日期挤压或覆盖');
-          assert(!(await page.locator('#plan-title').isVisible()), '手机只保留一个清单标题');
-        }
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} 横向溢出`);
-        if (await page.locator('#reset-day').count() && await page.locator('#reset-day').isVisible()) {
-          assert.equal(await page.locator('.day-options').count(), 0, '直接显示重置入口');
-          assert.equal(await page.locator('#reset-day').innerText(), await page.locator('body').getAttribute('data-page')==='review' ? '重置' : '重置今天');
+        if (path.startsWith('/?')) {
+          await page.locator('#plan-section').waitFor();
+          const controls = page.locator('#plan-date-button,#reset-day,#carryover-button');
+          assert.equal(await controls.count(),3);
+          assert(await page.locator('#plan-jump-today').isHidden(),'查看今天时收起回到今天');
+          const bounds = await Promise.all((await controls.all()).map(button=>button.boundingBox()));
+          assert(bounds.every(box=>box.width>=44&&box.height>=44),'计划栏控件保留44px触控区');
+          const [dateBox,inboxBox,resetBox]=bounds;
+          assert(dateBox.y+dateBox.height<=resetBox.y&&inboxBox.y+inboxBox.height<=resetBox.y,'日期与待审池在上一行，日期操作单独一行');
+          const sheet=await page.locator('#plan-section').boundingBox();
+          assert(sheet.y-resetBox.y-resetBox.height>=20,'清单与日期操作之间留有阅读空隙');
+          assert.equal(await page.locator('.plan-day-actions #reset-day').innerText(),'重置');
           await page.locator('#reset-day').tap();
-          await page.locator('#confirm-modal').waitFor({state:'visible'});
-          assert((await api(`daily-execution/${date}`)).plan, '点击重置后须先确认，不能立即清空');
+          await page.locator('#confirm-modal').waitFor();
+          assert((await api(`daily-execution/${date}`)).plan,'点击重置后须先确认');
           await page.locator('#confirm-cancel').tap();
-          assert((await api(`daily-execution/${date}`)).plan, '取消重置须保留计划');
+          assert((await api(`daily-execution/${date}`)).plan,'取消后保留计划');
+          await page.locator('#plan-date-button').tap();
+          await page.locator('#calendar-modal').waitFor();
+          await page.locator('#calendar-close').tap();
+          if (size.width===390) await page.screenshot({path:'/tmp/daily-plan-toolbar-390.png'});
+        } else {
+          assert.equal(await page.locator('#calendar-modal,#reset-day,#plan-jump-today,.hero').count(),0);
+          if (path.startsWith('/execute')) await page.locator('#execute-panel').waitFor();
+          else {
+            await page.waitForFunction(()=>document.querySelector('#review-workspace-content').getAttribute('aria-busy')==='false');
+            assert.equal(await page.locator('.review-week-step.is-active').getAttribute('data-scope'),path==='/weekly'?'weekly':'daily');
+            if (size.width===390&&path==='/review') await page.screenshot({path:'/tmp/daily-plan-review-toolbar-390.png'});
+          }
         }
-        await trigger.tap();
-        await page.locator('#calendar-modal').waitFor({state:'visible'});
-        await page.locator('#calendar-close').tap();
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path+' 横向溢出');
       }
       await page.goto(`${baseUrl}/execute?date=${date}`);
       const card = page.locator(`[data-execution-task-id="${math.id}"]`);
@@ -117,15 +114,19 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
         await page.screenshot({path:`${process.env.COMPACT_SCREENSHOT_DIR}/review-${size.width}.png`,fullPage:true});
       }
       await page.reload();
-      await page.waitForFunction(() => document.querySelector('#review-workspace-content')?.getAttribute('aria-busy') === 'false' && document.querySelector('.review-week-step.is-active'));
+      await page.waitForFunction(() => document.querySelector('#review-workspace-content')?.getAttribute('aria-busy') === 'false');
       assert(await page.locator('#review-data-panel').isVisible());
     }
-    // 最后只清空本机临时数据库中的测试日期，验证确认后才执行重置。
+    // 在计划页确认重置，再到复盘核对结果。
+    await page.locator('.primary-nav [data-nav=today]').tap();
+    await page.locator('#open-execution-desk').waitFor();
     await page.locator('#reset-day').tap();
     await page.locator('#confirm-accept').tap();
+    await page.locator('#restore-reset').waitFor();
+    await page.locator('.primary-nav [data-nav=review]').tap();
     await page.waitForFunction(() => document.querySelector('#daily-completed').textContent === '0 / 0' && document.querySelector('#review-workspace-content').getAttribute('aria-busy') === 'false');
     assert.equal((await api(`daily-execution/${date}`)).plan, null);
     assert.deepEqual(errors, []);
-    console.log('PASS: 四种视口日期右上对齐、月历、清单日期保留、卡片设置默认折叠与展开保留、按钮一致、复盘页签切换/输入保留/保存/键盘');
+    console.log('PASS: 四种视口计划工具栏、复盘日周切换、月历、清单日期保留、卡片设置默认折叠与展开保留、按钮一致、复盘页签切换/输入保留/保存/键盘');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

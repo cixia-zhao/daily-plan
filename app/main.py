@@ -231,7 +231,6 @@ def create_app(
                     "execution_date": requested,
                     "records_only": True,
                     "inline_records": True,
-                    "is_past": requested < today,
                 },
             )
         return templates.TemplateResponse(request, "execute.html", {"execution_date": today})
@@ -255,6 +254,10 @@ def create_app(
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
         return templates.TemplateResponse(request, "settings.html", {})
+
+    @app.get("/more", response_class=HTMLResponse)
+    def more_page(request: Request):
+        return templates.TemplateResponse(request, "more.html", {})
 
     return app
 
