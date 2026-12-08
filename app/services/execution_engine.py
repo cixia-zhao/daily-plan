@@ -343,6 +343,7 @@ def aggregate_execution_board(tasks: list[dict], segments: list[dict]) -> list[d
             "task_id": task["id"],
             "task_title": task["title"],
             "category": task["category"],
+            **({"hub_item_id": task["hub_item_id"]} if task.get("hub_item_id") else {}),
             "is_sub": bool(task["is_sub"]),
             "estimated_minutes": task["estimated_minutes"],
             "task_type": task.get("task_type") or default_task_type_for(task["category"]),

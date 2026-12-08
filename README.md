@@ -73,6 +73,14 @@ TMP_DB=$(mktemp -d) && APP_RUNTIME=development DATABASE_PATH="$TMP_DB/test.db" D
 
 全量浏览器回归覆盖 `tests/*_flows.cjs`：普通场景使用 `run_isolated_browser.py`，`notification_time_flows.cjs` 额外传入 `--preview-notifications`，`pwa_flows.cjs` 使用专用 `run_pwa_browser.py`。局域网预览地址每次按当前默认路由动态识别，切换手机热点后以新启动输出为准。
 
+## Hub 排程联动
+
+联调时分别启动课表 `8767`、Hub `18766` 和今日航线 `8765` 的独立预览。今日航线预览默认从 `http://127.0.0.1:18766/api/daily-schedule` 读取当天已有安排。通过 `PLAN_HUB_API_URL` 可指定只读接口，设为空可关闭。现有正式环境由 [systemd 配置](deploy/systemd/daily-plan.service.d/plan-hub.conf) 通过本机回环访问 Hub。Hub 暂时不可用或当天无安排时，「今天」页省去排程区。
+
+点 Hub 大节的执行链接会打开「准备执行」。选择归属科目后可开始计时或仅加入今日清单。「今天」页可从「今日 Hub 排程」逐项引入，也可用记住的归属一键全部引入。当天同一 Hub 事务只保留一条任务，一次批量引入采用该事务当天最早的大节。确认开始才会切换计时。首次引入可确认已有草稿，或用当前主航线和零分钟目标创建今日清单。
+
+科目归属按 Hub 事务记忆，独立学习项也计入有效学习。已有当日记录的事务保留原科目，当天上限仍为 15 项。仅打开页面与拉取排程均为只读，所有导入与计时写入发生在今日航线自己的数据库。
+
 ---
 
 ## 生产部署与回退简述

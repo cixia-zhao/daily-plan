@@ -30,6 +30,14 @@ if (page === 'today') {
   let targetEditState = null;
   let targetEditBusy = false;
   let planLoadSequence = 0;
+  const hubSchedule = window.PlanHubBridge?.schedule({
+    selectedDate: () => dateInput.value,
+    saved(result) {
+      planLoadSequence++;
+      invalidateCalendarMonth(result.date);
+      renderPlan(result.plan);
+    },
+  });
 
   function renderPlanDate() {
     const date = dateInput.value;
@@ -51,6 +59,7 @@ if (page === 'today') {
   }
 
   function setTodayStage(stage) {
+    hubSchedule?.suspend(Boolean(targetEditState));
     const checkinStage = $('#today-checkin-stage');
     const reviewStage = $('#today-review-stage');
     const showingReview = stage === 'review';
@@ -851,6 +860,7 @@ if (page === 'today') {
   async function loadPlanForDate() {
     const date = dateInput.value;
     const sequence = ++planLoadSequence;
+    void hubSchedule?.load(date);
     renderPlanDate();
     PlanUI.setDate(date);
     history.replaceState(null, '', `/?date=${encodeURIComponent(date)}`);

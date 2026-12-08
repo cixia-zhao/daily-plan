@@ -14,6 +14,11 @@ _COLUMN_MIGRATIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("task_type", "TEXT"),
         ("habit_status", "TEXT"),
         ("legacy_actual_minutes", "INTEGER"),
+        ("hub_item_id", "INTEGER"),
+        ("hub_block_id", "INTEGER"),
+        ("hub_scheduled_date", "TEXT"),
+        ("hub_slot", "INTEGER"),
+        ("hub_bucket", "TEXT"),
     ),
     "task_execution_segments": (
         ("time_category", "TEXT"),

@@ -43,17 +43,6 @@ if (page === 'execute' || $('#execution-overlay')) {
   let confirmingWordCountDelete = false;
   const receivedTimes = new WeakMap();
 
-  function generateRequestId() {
-    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
-    const bytes = new Uint8Array(16);
-    if (window.crypto?.getRandomValues) window.crypto.getRandomValues(bytes);
-    else for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  }
-
   function formatClockSeconds(rawSeconds) {
     const seconds = Math.max(0, Math.floor(Number(rawSeconds || 0)));
     return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
@@ -1610,7 +1599,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const startLabelSuffix = selectedLabel ? ` · ${selectedLabel.name}` : '';
     const expanded = Boolean(executionUiState.expandedTaskDetails[String(task.id)]);
     const picking = executionUiState.effectivePickerTaskId === task.id;
-    const inlineLabelPicker = `
+    const inlineLabelPicker = meta.supports_effective_labels === false ? '' : `
       <div class="effective-label-picker">
         <div class="effective-management-heading"><span class="muted">有效细分</span><button class="ui-icon-button effective-label-add" type="button" aria-label="新增${esc(categoryTitle)}有效细分" title="新增有效细分">${uiIcon('plus')}</button></div>
         <div class="pill-list">${effectiveLabels.map(label => `
@@ -1619,7 +1608,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       </div>`;
     const startPicker = `<div id="effective-start-${task.id}" class="execution-mobile-label-panel effective-start-panel ${picking ? '' : 'hidden'}" role="group" aria-label="选择${esc(task.title)}的有效细分">
       <p class="effective-start-caption">选择细分，立即开始</p>
-      <div class="pill-list">${effectiveLabels.map(label => `<button class="ghost-button effective-start-option ${active && executionState.active_segment.segment_kind === 'effective' && executionState.active_segment.label_id === label.id ? 'active' : ''}" type="button" data-start-label-id="${esc(label.id)}">${esc(label.name)}</button>`).join('') || '<span class="muted">可展开卡片，在有效细分右侧添加标签。</span>'}</div>
+      <div class="pill-list">${effectiveLabels.map(label => `<button class="ghost-button effective-start-option ${active && executionState.active_segment.segment_kind === 'effective' && executionState.active_segment.label_id === label.id ? 'active' : ''}" type="button" data-start-label-id="${esc(label.id)}">${esc(label.name)}</button>`).join('') || (meta.supports_effective_labels === false ? '' : '<span class="muted">可展开卡片，在有效细分右侧添加标签。</span>')}</div>
       <button class="ghost-button effective-start-option effective-start-unlabelled" type="button" data-start-label-id="">暂不细分，直接开始</button>
     </div>`;
     return `
@@ -1639,6 +1628,7 @@ if (page === 'execute' || $('#execution-overlay')) {
           ${meta.supports_word_count ? `<span class="word-count-summary">${executionState.vocabulary_counts ? `新学 ${executionState.vocabulary_counts.new_words} · 复习 ${executionState.vocabulary_counts.review_words}` : ''}</span>` : ''}
         </div>
         <div id="execution-details-${task.id}" class="execution-task-details" ${expanded ? '' : 'hidden'}>
+          ${task.source === 'hub' && task.completion_criteria ? `<p class="hub-task-goal">${esc(task.completion_criteria)}</p>` : ''}
           <div class="task-type-controls"><label>事项类型<select class="execute-task-type">${taskTypeOptions(task.task_type)}</select></label>
             ${task.task_type === 'habit' ? `<label>当天状态<select class="habit-status"><option value="">未记录</option>${['done', 'missed', 'rest'].map(value => `<option value="${value}" ${task.habit_status === value ? 'selected' : ''}>${habitStatusLabel(value)}</option>`).join('')}</select></label>` : ''}
           </div>
@@ -1956,7 +1946,8 @@ if (page === 'execute' || $('#execution-overlay')) {
       list.innerHTML = '<p class="muted">当前日期还没有任务可执行。</p>';
       return;
     }
-    const mainTasks = tasks.filter(task => !task.is_sub);
+    const hubTasks = tasks.filter(task => task.source === 'hub');
+    const mainTasks = tasks.filter(task => !task.is_sub && task.source !== 'hub');
     const plannedMainTasks = mainTasks.filter(task => Number(task.estimated_minutes) > 0);
     const zeroMinuteMainTasks = mainTasks.filter(task => Number(task.estimated_minutes) === 0);
     const subTasks = tasks.filter(task => task.is_sub);
@@ -1966,6 +1957,10 @@ if (page === 'execute' || $('#execution-overlay')) {
 
     if (plannedMainTasks.length) {
       sections.push(plannedMainTasks.map(task => executionTaskCardHtml(task)).join(''));
+    }
+    if (hubTasks.length) {
+      sections.push('<section class="execution-task-section hub-execution-section"><h2>Hub 安排</h2>'
+        + hubTasks.map(task => executionTaskCardHtml(task)).join('') + '</section>');
     }
     if (zeroMinuteMainTasks.length) {
       sections.push(executionTaskSectionHtml(
@@ -2754,6 +2749,15 @@ if (page === 'execute' || $('#execution-overlay')) {
     }
     Promise.all([ensureSettings(), ensureNotificationsStatus()])
       .then(() => loadExecution())
+      .then(() => window.PlanHubBridge?.openExecutionImport({
+        send: executionApi,
+        saved(result, mode, item) {
+          const task = result.tasks.find(entry => entry.hub_item_id === item.hub_item_id);
+          if (task) explicitlySelectedTaskId = selectedTaskId = task.id;
+          renderExecutionState(result);
+          if (mode === 'start') openExecutionControls();
+        },
+      }))
       .catch(error => toast(error.message));
   } else {
     window.DailyPlanRecords = {

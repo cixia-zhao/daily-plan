@@ -98,6 +98,24 @@ def verify_http(release):
         notifications=client.get('/api/notifications/status').json()
         assert notifications['configured'] and not notifications['preview']
         paths=client.get('/openapi.json').json()['paths']
+        assert '/api/hub/schedule' in paths and '/api/hub/import' in paths
+        hub_schedule=client.get('/api/hub/schedule')
+        assert hub_schedule.status_code==200 and hub_schedule.headers['cache-control']=='no-store'
+        schedule=hub_schedule.json()
+        assert schedule['date']==current_day and isinstance(schedule['items'],list)
+        if Path('/etc/systemd/system/daily-plan.service.d/plan-hub.conf').is_file():
+            with httpx.Client(timeout=3,trust_env=False) as loopback:
+                upstream=loopback.get('http://127.0.0.1:8012/api/daily-schedule',params={'date':current_day})
+                upstream.raise_for_status()
+            fields=('hub_item_id','hub_block_id','title','goal','bucket','scheduled_date','slot','slot_label','done')
+            assert [tuple(item[key] for key in fields) for item in schedule['items']]==[
+                tuple(item[key] for key in fields) for item in upstream.json()['items']
+            ],'今日航线与 Hub 当日排程不一致'
+        transfer=client.get('/execute',params={
+            'from_hub':1,'hub_item_id':1,'hub_block_id':1,'title':'Hub release check',
+            'bucket':'A','scheduled_date':current_day,'slot':1,
+        })
+        assert transfer.status_code==200 and 'id="hub-execution-item"' in transfer.text and 'Hub release check' in transfer.text
         assert '/api/daily-execution/{plan_date}/quick-corrections' in paths
         assert '/api/daily-execution/{plan_date}/auto-stop' in paths
         assert 'auto-stop-dialog' in client.get('/execute').text
@@ -129,6 +147,7 @@ def verify_http(release):
         assert 'rel="manifest"' in today and 'viewport-fit=cover' in today
     with httpx.Client(base_url='http://127.0.0.1:8000',timeout=10,trust_env=False) as client:
         private=client.get('/api/settings');assert private.status_code==401 and private.headers['cache-control']=='no-store'
+        assert client.get('/api/hub/schedule').status_code==401
         destination=client.get('/return-today');assert destination.status_code==303
         assert destination.headers['location']=='/login?next=/return-today'
         manifest=client.get('/manifest.webmanifest');assert manifest.status_code==200

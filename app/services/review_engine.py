@@ -5,7 +5,7 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta
 
-from app.services.catalog import VOCABULARY_WORD_LABEL_ID, default_task_type_for
+from app.services.catalog import VOCABULARY_WORD_LABEL_ID, default_task_type_for, get_category_meta
 from app.services.clock import now_iso, today_date, today_iso
 from app.services.execution_engine import (
     aggregate_execution_board,
@@ -19,7 +19,7 @@ from app.services.execution_engine import (
 )
 from app.services.prompts import CHATGPT_EXPORT_SYSTEM_PROMPT
 from app.services.reminders import reminders_for_segments
-from app.services.settings_store import resolve_prompt_content
+from app.services.settings_store import get_settings, resolve_prompt_content
 from app.services.time_accounting import combine_summaries, summary_text
 
 EMPTY_REVIEW = {
@@ -331,15 +331,21 @@ def compute_weekly_metrics(connection, start: date, end: date, days: list[dict] 
     effective = sum(day["main_actual_seconds"] for day in eligible)
     total = sum(day["main_total_seconds"] for day in eligible)
     distribution: dict[str, dict] = {}
+    configured_titles = None
     for day in eligible:
         for task in day["task_execution_board"]:
             if task["is_sub"]:
                 continue
+            title = task["task_title"]
+            if task.get("hub_item_id"):
+                if configured_titles is None:
+                    configured_titles = get_settings(connection)["task_titles"]
+                title = get_category_meta(task["category"], configured_titles)["title"]
             item = distribution.setdefault(
                 task["category"],
                 {
                     "category": task["category"],
-                    "title": task["task_title"],
+                    "title": title,
                     "total_seconds": 0,
                     "effective_seconds": 0,
                 },

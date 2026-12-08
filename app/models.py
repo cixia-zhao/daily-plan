@@ -30,9 +30,24 @@ CREATE TABLE IF NOT EXISTS tasks (
     habit_status TEXT,
     legacy_actual_minutes INTEGER,
     sub_category TEXT,
-    is_sub INTEGER DEFAULT 0
+    is_sub INTEGER DEFAULT 0,
+    hub_item_id INTEGER,
+    hub_block_id INTEGER,
+    hub_scheduled_date TEXT,
+    hub_slot INTEGER,
+    hub_bucket TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_plan_id ON tasks(plan_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_hub_item ON tasks(plan_id, hub_item_id)
+    WHERE hub_item_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS hub_subject_preferences (
+    hub_item_id INTEGER PRIMARY KEY,
+    category TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hub_import_requests (
+    request_id TEXT PRIMARY KEY NOT NULL,
+    request_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS carryovers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id INTEGER NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,

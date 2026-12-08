@@ -69,6 +69,17 @@ function bindDialogBackdropClose(dialog, isBusy = () => false) {
   });
 }
 
+function generateRequestId() {
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (window.crypto?.getRandomValues) window.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 let toastTimer = null;
 const toast = message => {
   const element = $('#toast');
@@ -243,6 +254,7 @@ let settings = null;
 let settingsPromise = null;
 
 const FALLBACK_CATEGORY_META = {
+  hub_independent: { id: 'hub_independent', default_title: '独立学习项', supports_effective_labels: false, icon_key: 'bookmark' },
   math: { id: 'math', default_title: '数学', default_task_type: 'daily_goal', supports_word_count: false, word_label_id: null, sub_categories: [], common_minutes: [90, 180, 240, 300], palette_index: 0, icon_key: 'calculator' },
   english: { id: 'english', default_title: '英语', default_task_type: 'daily_goal', supports_word_count: true, word_label_id: 'effective_english_words', sub_categories: [], common_minutes: [15, 30, 45, 60], palette_index: 1, icon_key: 'languages' },
   computer: { id: 'computer', default_title: '408', default_task_type: 'daily_goal', supports_word_count: false, word_label_id: null, sub_categories: ['数据结构', '计算机网络', '操作系统', '计算机组成原理'], common_minutes: [60, 90, 120, 180], palette_index: 2, icon_key: 'cpu' },

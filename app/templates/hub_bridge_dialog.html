@@ -1,0 +1,22 @@
+<dialog id="hub-bridge-dialog" class="hub-bridge-dialog" aria-labelledby="hub-bridge-title">
+  <form>
+    <header class="hub-dialog-head">
+      <h2 id="hub-bridge-title"></h2>
+      <button type="button" class="ui-icon-button ui-icon-button-close" aria-label="关闭">
+        <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons/ui.svg?v={{ static_version('icons/ui.svg') }}#close"></use></svg>
+      </button>
+    </header>
+    <div class="hub-dialog-item">
+      <strong id="hub-bridge-item-title"></strong>
+      <p id="hub-bridge-goal" class="muted" hidden></p>
+      <p id="hub-bridge-early" class="hub-early" hidden>提前至今日执行</p>
+    </div>
+    <label class="hub-subject-field">归属科目<select id="hub-bridge-category"></select></label>
+    <p id="hub-bridge-switch-note" class="muted" hidden>开始后将切换当前计时</p>
+    <p id="hub-bridge-error" class="hub-error" role="alert" hidden></p>
+    <div class="hub-dialog-actions">
+      <button class="primary" type="submit" id="hub-bridge-start" value="start">开始执行</button>
+      <button class="ghost-button" type="submit" id="hub-bridge-add" value="add">仅加入今日清单</button>
+    </div>
+  </form>
+</dialog>

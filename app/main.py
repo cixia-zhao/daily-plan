@@ -19,6 +19,7 @@ from .auth import build_auth_settings, verify_password
 from .database import connect, initialize
 from .services.ai_planner import AIPlanner
 from .services.clock import today_iso
+from .services.hub_bridge import execution_link_item
 from .services.pwa import asset_version, manifest
 from .services.reminders import NtfySender, run_reminders
 from .services.review_engine import resolve_return_today_url
@@ -152,7 +153,7 @@ def create_app(
         next_path = request.url.path
         if request.url.query:
             next_path = f"{next_path}?{request.url.query}"
-        return RedirectResponse(url=f"/login?next={quote(next_path, safe='/?=&')}", status_code=303)
+        return RedirectResponse(url=f"/login?next={quote(next_path, safe='/')}", status_code=303)
 
     @app.middleware("http")
     async def prevent_private_caching(request: Request, call_next):
@@ -233,7 +234,12 @@ def create_app(
                     "inline_records": True,
                 },
             )
-        return templates.TemplateResponse(request, "execute.html", {"execution_date": today})
+        from_hub = request.query_params.get("from_hub") == "1"
+        return templates.TemplateResponse(request, "execute.html", {
+            "execution_date": today,
+            "from_hub": from_hub,
+            "hub_item": execution_link_item(request.query_params, today) if from_hub else None,
+        })
 
     @app.get("/weekly", response_class=HTMLResponse)
     def weekly_page(request: Request):

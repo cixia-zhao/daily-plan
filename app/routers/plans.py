@@ -41,7 +41,8 @@ def _capture_unfinished(connection, before_date: str) -> None:
     rows = connection.execute(
         """SELECT t.id, t.title, t.category, t.estimated_minutes
            FROM tasks t JOIN plans p ON p.id=t.plan_id
-           WHERE p.status IN ('approved', 'submitted') AND p.plan_date < ? AND t.completed=0 AND t.task_type='todo'""",
+           WHERE p.status IN ('approved', 'submitted') AND p.plan_date < ? AND t.completed=0
+               AND t.task_type='todo' AND t.hub_item_id IS NULL""",
         (before_date,),
     ).fetchall()
     for row in rows:

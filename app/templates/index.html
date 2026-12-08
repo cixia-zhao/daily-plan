@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}计划 · 今日航线{% endblock %}
 {% block page %}today{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/today.css?v={{ static_version('today.css') }}">{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="/static/today.css?v={{ static_version('today.css') }}">
+<link rel="stylesheet" href="/static/hub-bridge.css?v={{ static_version('hub-bridge.css') }}">
+{% endblock %}
 {% block content %}
 {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
 {% macro icon(name) %}<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#{{ name }}"></use></svg>{% endmacro %}
@@ -102,5 +105,14 @@
   </div>
 </section>
 </div>
+<details id="hub-schedule" class="hub-schedule" hidden>
+  <summary><span>今日 Hub 排程</span><span id="hub-schedule-count" class="muted"></span></summary>
+  <ul id="hub-schedule-list"></ul>
+  <button id="hub-import-all" class="ghost-button" type="button" hidden>全部引入今日清单</button>
+</details>
 {% endblock %}
-{% block page_scripts %}<script src="/static/today.js?v={{ static_version('today.js') }}" defer></script>{% endblock %}
+{% block overlays %}{% include "hub_bridge_dialog.html" %}{% endblock %}
+{% block page_scripts %}
+<script src="/static/hub-bridge.js?v={{ static_version('hub-bridge.js') }}" defer></script>
+<script src="/static/today.js?v={{ static_version('today.js') }}" defer></script>
+{% endblock %}

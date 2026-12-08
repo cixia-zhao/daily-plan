@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block title %}执行 · 今日航线{% endblock %}
 {% block page %}execute{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/hub-bridge.css?v={{ static_version('hub-bridge.css') }}">{% endblock %}
 {% block content %}<div id="execution-page">{% include "execution_tasks.html" %}</div>{% endblock %}
-{% block overlays %}{% include "execution_overlay.html" %}{% endblock %}
-{% block page_scripts %}<script src="/static/execution.js?v={{ static_version('execution.js') }}" defer></script>{% endblock %}
+{% block overlays %}
+{% include "execution_overlay.html" %}
+{% if from_hub %}
+  {% include "hub_bridge_dialog.html" %}
+  <script id="hub-execution-item" type="application/json">{{ hub_item | tojson }}</script>
+{% endif %}
+{% endblock %}
+{% block page_scripts %}
+{% if from_hub %}<script src="/static/hub-bridge.js?v={{ static_version('hub-bridge.js') }}" defer></script>{% endif %}
+<script src="/static/execution.js?v={{ static_version('execution.js') }}" defer></script>
+{% endblock %}

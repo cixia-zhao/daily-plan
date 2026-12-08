@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 MAX_DAILY_TASKS = 15
+HUB_INDEPENDENT_CATEGORY = "hub_independent"
 VOCABULARY_WORD_LABEL_ID = "effective_english_words"
 
 DEFAULT_MAIN_CATEGORIES: tuple[str, ...] = ("math", "english", "computer", "rehab")
@@ -230,7 +231,9 @@ def get_category_meta(category: str, custom_titles: dict[str, str] | None = None
         else:
             result["title"] = base["default_title"]
         return result
-    title = (custom_titles or {}).get(category) or "自定义项目"
+    title = (custom_titles or {}).get(category) or (
+        "独立学习项" if category == HUB_INDEPENDENT_CATEGORY else "自定义项目"
+    )
     return {
         "id": category,
         "title": title,
