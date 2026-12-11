@@ -116,13 +116,12 @@ def test_switch_rejects_undo_after_related_edit(tmp_path, monkeypatch):
     assert client.delete(path + f"/segments/{data['correction_segment_id']}").status_code == 409
 
 
-def test_middle_correction_keeps_auto_stop(tmp_path):
-    from datetime import datetime, timedelta
-    from test_auto_stop import setup, configure, future
-    client, day, task, active = setup(tmp_path)
-    with sqlite3.connect(client.app.state.database_path) as db:
-        db.execute('UPDATE task_execution_segments SET started_at=? WHERE id=?', ((datetime.now()-timedelta(minutes=30)).isoformat(timespec='seconds'), active['id']))
-    due = configure(client, day, active, future()).json()['active_segment']['auto_stop_at']
+def test_middle_correction_keeps_auto_stop(tmp_path, monkeypatch):
+    client, day, _, _, payload, path = setup_running(tmp_path, monkeypatch)
+    active = client.get(path).json()['active_segment']
+    configured = client.put(path + '/auto-stop', json={'segment_id': active['id'], 'due_at': f'{day}T10:25:00'})
+    assert configured.status_code == 200, configured.text
+    due = configured.json()['active_segment']['auto_stop_at']
     response = client.post(f'/api/daily-execution/{day}/time-corrections', json={'request_id':uuid4().hex,'source_segment_id':active['id'],'minutes':5,'offset_minutes':10,'label_id':'interrupt_meal'})
     assert response.status_code == 200, response.text
     assert response.json()['active_segment']['auto_stop_at'] == due

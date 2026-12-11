@@ -92,8 +92,10 @@ def _undo_switch(connection, operation, now: str | None):
         closure_columns = {"ended_at", "stop_reason", "pause_resolved_at"}
         if current["stopped_automatically"]:
             closure_columns.update(("auto_stop_at", "stopped_automatically"))
+        review_columns = {"timer_check_reason", "timer_check_resolved_at"}
         if any(
             current.get(key) != value for key, value in expected.items()
+            if key not in review_columns
             if not (closed_continuation and key in closure_columns)
         ):
             raise HTTPException(409, "关联记录已修改，请先核对时间轴；原记录保留")
@@ -109,6 +111,10 @@ def _undo_switch(connection, operation, now: str | None):
         raise HTTPException(409, "后面还有关联修正，请先撤销后一次修正")
     original = saved["original"]
     continuation = rows[operation["continuation_segment_id"]]
+    checked = continuation if continuation["timer_check_reason"] else rows[operation["source_segment_id"]]
+    if checked["timer_check_reason"]:
+        original["timer_check_reason"] = checked["timer_check_reason"]
+        original["timer_check_resolved_at"] = checked["timer_check_resolved_at"]
     original["ended_at"] = continuation["ended_at"]
     original["stop_reason"] = continuation["stop_reason"]
     if original["stop_reason"] == "paused":

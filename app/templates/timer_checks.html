@@ -1,0 +1,21 @@
+<dialog class="timer-check-dialog" id="timer-check-dialog" aria-labelledby="timer-check-title" aria-describedby="timer-check-reason">
+  <header class="timer-check-head">
+    <h2 id="timer-check-title">核对计时</h2>
+    <button class="ui-icon-button ui-icon-button-close" id="timer-check-later" type="button" aria-label="稍后处理" title="稍后处理">
+      <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#close"></use></svg>
+    </button>
+  </header>
+  <p class="timer-check-facts" id="timer-check-facts"></p>
+  <strong class="timer-check-task" id="timer-check-task"></strong>
+  <p id="timer-check-reason"></p>
+  <button class="primary" id="timer-check-confirm" type="button"></button>
+  <form class="timer-check-adjust" id="timer-check-adjust">
+    <div id="timer-check-presets" class="timer-check-presets" role="group" aria-label="快捷结束时间"></div>
+    <div class="timer-check-time-row">
+      <label>实际结束时间<input id="timer-check-time" type="time" step="1" required></label>
+      <button class="secondary" type="submit">保存实际结束</button>
+    </div>
+  </form>
+  <p class="form-error" id="timer-check-error" role="alert" hidden></p>
+  <button type="button" class="ghost-button timer-check-delete" id="timer-check-delete">删除误触记录</button>
+</dialog>

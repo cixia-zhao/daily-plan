@@ -109,6 +109,10 @@ window.PlanHubBridge = (() => {
       toast('这份 Hub 安排已过期');
       return;
     }
+    const timerCheck = $('#timer-check-dialog');
+    while (timerCheck?.open) {
+      await new Promise(resolve => timerCheck.addEventListener('close', resolve, { once: true }));
+    }
     show({ ...options, item: { ...item, ...state }, date, active, canStart: true, closed: removeTransferQuery });
   }
 

@@ -1,0 +1,28 @@
+.timer-check-notice { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.timer-check-notice[hidden], .timer-check-adjust[hidden], .timer-check-presets[hidden] { display: none; }
+.timer-check-notice button { min-height: 44px; }
+.timer-check-dialog {
+  width: min(420px, calc(100% - 28px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-modal);
+  overflow-y: auto;
+}
+.timer-check-dialog::backdrop { background: rgba(41, 35, 28, .28); }
+.timer-check-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.timer-check-head h2 { margin: 0; font: 500 22px/1.25 var(--font-serif); }
+.timer-check-dialog button { min-height: 44px; min-width: 44px; }
+.timer-check-dialog p { margin: 8px 0 12px; font-size: 14px; }
+.timer-check-dialog .timer-check-facts { color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.timer-check-task { display: block; font-size: 17px; overflow-wrap: anywhere; }
+.timer-check-adjust { display: grid; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.timer-check-presets, .timer-check-time-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 8px; }
+.timer-check-time-row label { display: grid; flex: 1 1 120px; gap: 4px; font-size: 13px; }
+.timer-check-time-row input { font-size: 16px; min-height: 44px; min-width: 0; font-variant-numeric: tabular-nums; }
+.timer-check-delete { color: var(--muted); margin-top: 6px; }
+.timer-check-delete[data-armed="true"] { color: var(--danger); }

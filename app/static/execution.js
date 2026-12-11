@@ -736,7 +736,12 @@ if (page === 'execute' || $('#execution-overlay')) {
   }
 
   function clockLimit(active) {
-    return active?.auto_stop_at ? Math.max(0, (parseShanghaiTime(active.auto_stop_at) - parseShanghaiTime(active.started_at)) / 1000) : Infinity;
+    const start = parseShanghaiTime(active?.started_at);
+    if (!Number.isFinite(start)) return Infinity;
+    const beijingDay = new Date(start + 8 * 3_600_000).toISOString().slice(0, 10);
+    const dayEnd = parseShanghaiTime(beijingDay + 'T23:59:59');
+    const configured = active.auto_stop_at ? parseShanghaiTime(active.auto_stop_at) : Infinity;
+    return Math.max(0, (Math.min(dayEnd, configured) - start) / 1000);
   }
 
   function elapsedClockSeconds(now) {
@@ -887,7 +892,11 @@ if (page === 'execute' || $('#execution-overlay')) {
     const active = result?.active_segment;
     const paused = !active ? result?.paused_focus || null : null;
     const previous = clockSource?.active_segment;
-    if (previous?.auto_stop_at && !active && result?.segments?.some(s => s.id === previous.id && s.stopped_automatically)) {
+    const stopped = previous && !active && result?.segments?.find(s => s.id === previous.id && s.stopped_automatically);
+    if (stopped?.stop_reason === 'midnight') {
+      toast('计时已在 23:59 自动停止');
+      document.dispatchEvent(new Event('timer-check-due'));
+    } else if (stopped) {
       toast('已按设定时间自动停止，记录已保存');
     } else if (previous?.auto_stop_at && active && active.id !== previous.id && !active.auto_stop_at) {
       toast('已切换计时，原自动停止设置已取消');
@@ -2300,6 +2309,9 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   const retryButton = $('#execute-load-retry');
   if (retryButton) retryButton.onclick = loadExecution;
+  document.addEventListener('timer-check-resolved', event => {
+    if (event.detail.date === dateInput.value && (!recordsOnly || controlsExpanded)) void loadExecution();
+  });
   $('#execute-sync-retry').onclick = () => syncLiveExecution({ clearOperationError: true });
 
   const wordCountDialog = $('#word-count-dialog');

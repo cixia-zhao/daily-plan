@@ -36,6 +36,7 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("script")
 parser.add_argument("--preview-notifications", action="store_true", help="在临时库中模拟提醒，绝不外发")
+parser.add_argument("--test-clock", help="用带时区的 ISO 时间固定临时服务时钟")
 args = parser.parse_args()
 script = root / "tests" / Path(args.script).name
 if script.suffix != ".cjs" or not script.is_file():
@@ -45,7 +46,12 @@ with tempfile.TemporaryDirectory(prefix=f"daily-plan-ui-{script.stem}-") as fold
     temp = Path(folder)
     (temp / "browser_boot.py").write_text(
         """import os
+from datetime import datetime
 from app.main import create_app
+from app.services import clock
+if test_clock := os.environ.get('DAILY_PLAN_TEST_CLOCK'):
+    instant = datetime.fromisoformat(test_clock).astimezone(clock.APP_TIMEZONE)
+    clock.now_local = lambda: instant
 app=create_app(database_path=os.environ['DATABASE_PATH'],backup_dir=os.environ['DAILY_PLAN_BACKUP_DIR'],runtime_mode='development',disable_ai=True,disable_notifications=True)
 app.state.ui_preview=os.environ.get('DAILY_PLAN_TEST_PREVIEW_NOTIFICATIONS')=='1'
 """,
@@ -63,6 +69,7 @@ app.state.ui_preview=os.environ.get('DAILY_PLAN_TEST_PREVIEW_NOTIFICATIONS')=='1
             DAILY_PLAN_BACKUP_DIR=str(temp / "backups"),
             PYTHONPATH=os.pathsep.join([str(root), folder, os.environ.get("PYTHONPATH", "")]),
             DAILY_PLAN_TEST_URL=f"http://127.0.0.1:{port}",
+            DAILY_PLAN_TEST_CLOCK=args.test_clock or "",
             DAILY_PLAN_TEST_PREVIEW_NOTIFICATIONS="1" if args.preview_notifications else "0",
         )
     )

@@ -60,6 +60,7 @@ from app.services.settings_store import (
     save_correction_shortcuts,
 )
 from app.services.time_accounting import label_category
+from app.services.timer_guard import deadline_for
 
 router = APIRouter()
 
@@ -381,8 +382,7 @@ def set_execution_auto_stop(plan_date: date, payload: ExecutionAutoStopInput, re
         due = parse_iso_datetime(payload.due_at.isoformat()) if payload.due_at else None
         now = parse_iso_datetime(now_iso())
         assert now is not None
-        auto_stop = parse_iso_datetime(active["auto_stop_at"]) if active["auto_stop_at"] else None
-        if auto_stop and auto_stop <= now:
+        if deadline_for(active, now):
             raise HTTPException(409, "已到自动停止时刻，请先核对记录")
         active_start = parse_iso_datetime(active["started_at"])
         if due and (due <= now or (active_start and due <= active_start) or due > now + timedelta(days=1)):
@@ -422,8 +422,7 @@ def pause_execution(plan_date: date, request: Request, payload: ExecutionStopInp
         now = now_iso()
         current_time = parse_iso_datetime(now)
         assert current_time is not None
-        due = parse_iso_datetime(active["auto_stop_at"])
-        if due is not None and due <= current_time:
+        if deadline_for(active, current_time):
             ended_at = now
         else:
             if active["segment_kind"] != "effective":

@@ -86,6 +86,9 @@ if (page === 'review') {
   let openRequestedRecords=query.get('records')==='1';
   $('#review-records-open').onclick=()=>window.DailyPlanRecords.open(selectedDate).catch(error=>toast(error.message));
   document.addEventListener('execution-records-changed',event=>{if(loaded?.scope==='daily'&&loaded.date===event.detail.date)loadWorkspace(loaded.date,'daily');});
+  document.addEventListener('timer-check-resolved', event => {
+    if (loaded && (loaded.scope === 'weekly' || loaded.date === event.detail.date)) void loadWorkspace(loaded.date, loaded.scope);
+  });
 
   function dateOffset(value, offset) {
     const day = new Date(`${value}T12:00:00`);

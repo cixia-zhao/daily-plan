@@ -1,3 +1,5 @@
+{% set current_page = self.page() | trim -%}
+{% set checks_available = current_page in ('today', 'execute', 'execution-history', 'review', 'weekly') -%}
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -12,9 +14,9 @@
   <link rel="stylesheet" href="/static/workspace.css?v={{ static_version('workspace.css') }}">
   <link rel="stylesheet" href="/static/surfaces.css?v={{ static_version('surfaces.css') }}">
   <link rel="stylesheet" href="/static/ui-controls.css?v={{ static_version('ui-controls.css') }}">
+  {% if checks_available %}<link rel="stylesheet" href="/static/timer-checks.css?v={{ static_version('timer-checks.css') }}">{% endif %}
 </head>
 <body data-page="{% block page %}today{% endblock %}" data-icon-sprite="/static/icons/ui.svg?v={{ static_version('icons/ui.svg') }}">
-  {% set current_page = self.page() | trim %}
   {% set current_nav = {'execution-history': 'execute', 'weekly': 'review', 'settings': 'more', 'gpt-workbench': 'more'}.get(current_page, current_page) %}
   {% set nav_items = [('today', '/', '计划', 'nav-plan'), ('execute', '/execute', '执行', 'nav-execute'), ('review', '/review', '复盘', 'nav-review'), ('more', '/more', '更多', 'nav-more')] %}
   {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
@@ -31,8 +33,16 @@
       {% endfor %}
     </nav>
   </header>
-  <main>{% block content %}{% endblock %}</main>
+  <main>
+    {% if checks_available %}
+    <div class="timer-check-notice" id="timer-check-notice" hidden>
+      <button class="ghost-button" id="timer-check-open" type="button">核对计时</button>
+    </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
   {% block overlays %}{% endblock %}
+  {% if checks_available %}{% include "timer_checks.html" %}{% endif %}
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="confirm-modal" class="confirm-modal hidden" aria-hidden="true">
     <div class="confirm-backdrop" data-confirm-dismiss></div>
@@ -81,6 +91,7 @@
   <script src="/static/timeline.js?v={{ static_version('timeline.js') }}" defer></script>
   <script src="/static/time-correction.js?v={{ static_version('time-correction.js') }}" defer></script>
   {% block page_scripts %}{% endblock %}
+  {% if checks_available %}<script src="/static/timer-checks.js?v={{ static_version('timer-checks.js') }}" defer></script>{% endif %}
   {% include "pwa_controls.html" %}
 </body>
 </html>

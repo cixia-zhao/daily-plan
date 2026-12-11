@@ -114,6 +114,8 @@ CREATE TABLE IF NOT EXISTS task_execution_segments (
     focus_group_id TEXT,
     stop_reason TEXT,
     pause_resolved_at TEXT,
+    timer_check_reason TEXT,
+    timer_check_resolved_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_execution_segments_plan_date ON task_execution_segments(plan_date);
@@ -121,6 +123,8 @@ CREATE INDEX IF NOT EXISTS idx_execution_segments_task_id ON task_execution_segm
 CREATE INDEX IF NOT EXISTS idx_execution_segments_time_window ON task_execution_segments(started_at, ended_at);
 CREATE INDEX IF NOT EXISTS idx_execution_segments_active ON task_execution_segments(plan_date, started_at) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_segments_focus_group ON task_execution_segments(plan_date, focus_group_id);
+CREATE INDEX IF NOT EXISTS idx_segments_timer_check ON task_execution_segments(id)
+    WHERE timer_check_reason IS NOT NULL AND timer_check_resolved_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_segments_unresolved_pause ON task_execution_segments(plan_date)
     WHERE stop_reason = 'paused' AND pause_resolved_at IS NULL;
 CREATE TABLE IF NOT EXISTS execution_quick_corrections (
@@ -173,7 +177,8 @@ CREATE TABLE IF NOT EXISTS execution_reminders (
     status TEXT NOT NULL DEFAULT 'pending',
     sent_at TEXT,
     error TEXT,
-    claimed_at TEXT
+    claimed_at TEXT,
+    kind TEXT NOT NULL DEFAULT 'activity'
 );
 CREATE INDEX IF NOT EXISTS idx_reminders_due ON execution_reminders(status, due_at);
 CREATE TABLE IF NOT EXISTS daily_reset_snapshots (

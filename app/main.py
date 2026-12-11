@@ -21,7 +21,7 @@ from .services.ai_planner import AIPlanner
 from .services.clock import today_iso
 from .services.hub_bridge import execution_link_item
 from .services.pwa import asset_version, manifest
-from .services.reminders import NtfySender, run_reminders
+from .services.reminders import configured_sender, run_reminders
 from .services.review_engine import resolve_return_today_url
 from .services.weekly_review_analyzer import WeeklyReviewAnalyzer
 
@@ -73,7 +73,7 @@ def create_app(
         effective_disable_notifications = database_path is not None and resolved_mode != "production"
     else:
         effective_disable_notifications = disable_notifications
-    app.state.reminder_sender = None if effective_disable_notifications else NtfySender.from_environment()
+    app.state.reminder_sender = None if effective_disable_notifications else configured_sender()
     app.state.database_path = Path(database_path or os.getenv("DATABASE_PATH", "data/daily_plan.db"))
     app.state.backup_dir = Path(
         backup_dir or os.getenv("DAILY_PLAN_BACKUP_DIR", app.state.database_path.parent / "backups")

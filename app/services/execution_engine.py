@@ -27,6 +27,7 @@ from app.services.settings_store import (
     serialize_execution_labels,
 )
 from app.services.time_accounting import combine_summaries, counts_in_learning_session, label_category, time_summary
+from app.services.timer_guard import deadline_for
 
 
 def record_seconds(record: dict) -> int:
@@ -184,13 +185,15 @@ def serialize_paused_focus(connection, plan_date: str, segments: list[dict]) -> 
 def serialize_execution_segment_row(row, *, reference_now: str | None = None) -> dict:
     ended_at = row["ended_at"]
     stopped_automatically = bool(row["stopped_automatically"])
-    # 后台调度尚未落库时，读请求也必须按截止时刻显示停止状态，且不写数据库。
-    if ended_at is None and row["auto_stop_at"]:
-        due = parse_iso_datetime(row["auto_stop_at"])
+    auto_stop_at = row["auto_stop_at"]
+    stop_reason = row["stop_reason"]
+    if ended_at is None:
         current = parse_iso_datetime(reference_now or now_iso())
-        if due is not None and current is not None and due <= current:
-            ended_at = row["auto_stop_at"]
+        if current is not None and (deadline := deadline_for(row, current)) is not None:
+            ended_at, stop_reason = deadline
             stopped_automatically = True
+            if stop_reason == "midnight":
+                auto_stop_at = None
     seconds = seconds_between(row["started_at"], ended_at, reference_now=reference_now)
     return {
         "id": row["id"],
@@ -207,10 +210,10 @@ def serialize_execution_segment_row(row, *, reference_now: str | None = None) ->
         "seconds": seconds,
         "included": bool(row["included"]),
         "is_estimated": bool(row["is_estimated"]),
-        "auto_stop_at": row["auto_stop_at"],
+        "auto_stop_at": auto_stop_at,
         "stopped_automatically": stopped_automatically,
         "focus_group_id": row["focus_group_id"],
-        "stop_reason": ("auto_stop" if stopped_automatically else row["stop_reason"]) if ended_at else None,
+        "stop_reason": (stop_reason or ("auto_stop" if stopped_automatically else None)) if ended_at else None,
     }
 
 
@@ -573,17 +576,15 @@ def close_active_execution_segment(
     cancel_reminders(connection, active["id"])
     current_time = now_iso()
     effective_end = ended_at or current_time
-    auto_stop = parse_iso_datetime(active["auto_stop_at"]) if active["auto_stop_at"] else None
     end_dt = parse_iso_datetime(effective_end)
     start_dt = parse_iso_datetime(active["started_at"])
     deadline_reference = parse_iso_datetime(current_time)
     if stop_reason == "stopped" and segment_id is not None and ended_at is not None:
         deadline_reference = end_dt
-    automatic = bool(auto_stop and deadline_reference and auto_stop <= deadline_reference)
-    if automatic:
-        effective_end = active["auto_stop_at"]
-        end_dt = auto_stop
-        stop_reason = "auto_stop"
+    deadline = deadline_for(active, deadline_reference) if deadline_reference else None
+    if deadline is not None:
+        effective_end, stop_reason = deadline
+        end_dt = parse_iso_datetime(effective_end)
     if end_dt and start_dt and end_dt <= start_dt:
         effective_end = active["started_at"]
     focus_group_id = active["focus_group_id"]
@@ -591,9 +592,12 @@ def close_active_execution_segment(
         focus_group_id = new_focus_group_id()
     connection.execute(
         """UPDATE task_execution_segments
-           SET ended_at=?,auto_stop_at=?,stopped_automatically=?,stop_reason=?,focus_group_id=?,pause_resolved_at=NULL
+           SET ended_at=?,auto_stop_at=?,stopped_automatically=?,stop_reason=?,focus_group_id=?,pause_resolved_at=NULL,
+               timer_check_reason=CASE WHEN ? THEN 'midnight' ELSE timer_check_reason END,
+               timer_check_resolved_at=CASE WHEN ? THEN NULL ELSE timer_check_resolved_at END
            WHERE id=?""",
-        (effective_end, active["auto_stop_at"] if automatic else None, int(automatic), stop_reason, focus_group_id, active["id"]),
+        (effective_end, active["auto_stop_at"] if stop_reason == "auto_stop" else None, int(deadline is not None),
+         stop_reason, focus_group_id, stop_reason == "midnight", stop_reason == "midnight", active["id"]),
     )
     return active["task_id"]
 

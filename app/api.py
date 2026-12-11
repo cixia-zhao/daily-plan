@@ -5,7 +5,7 @@ from datetime import date
 
 from fastapi import APIRouter
 
-from app.routers import execution, hub_bridge, plans, reviews, settings
+from app.routers import execution, hub_bridge, plans, reviews, settings, timer_checks
 from app.services.clock import default_now_iso
 from app.services.execution_engine import assert_no_segment_overlap, sync_plan_tasks_to_db
 
@@ -21,3 +21,4 @@ router.include_router(execution.router)
 router.include_router(reviews.router)
 router.include_router(settings.router)
 router.include_router(hub_bridge.router)
+router.include_router(timer_checks.router)

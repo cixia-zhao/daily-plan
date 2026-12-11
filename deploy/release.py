@@ -97,6 +97,11 @@ def verify_http(release):
         assert isinstance(settings.get('category_catalog'),dict) and 'math' in settings['category_catalog']
         notifications=client.get('/api/notifications/status').json()
         assert notifications['configured'] and not notifications['preview']
+        assert notifications['channel'] in ('ntfy','wecom')
+        timer_checks=client.get('/api/timer-checks')
+        assert timer_checks.status_code==200 and timer_checks.headers['cache-control']=='no-store'
+        assert isinstance(timer_checks.json()['items'],list)
+        assert all('id="timer-check-dialog"' in client.get(path).text for path in ('/','/execute','/review'))
         paths=client.get('/openapi.json').json()['paths']
         assert '/api/hub/schedule' in paths and '/api/hub/import' in paths
         hub_schedule=client.get('/api/hub/schedule')
@@ -148,6 +153,7 @@ def verify_http(release):
     with httpx.Client(base_url='http://127.0.0.1:8000',timeout=10,trust_env=False) as client:
         private=client.get('/api/settings');assert private.status_code==401 and private.headers['cache-control']=='no-store'
         assert client.get('/api/hub/schedule').status_code==401
+        assert client.get('/api/timer-checks').status_code==401
         destination=client.get('/return-today');assert destination.status_code==303
         assert destination.headers['location']=='/login?next=/return-today'
         manifest=client.get('/manifest.webmanifest');assert manifest.status_code==200
@@ -159,7 +165,7 @@ def verify_http(release):
         assert client.get('/offline').status_code==200 and client.get('/favicon.ico').status_code==200
     for service in ['daily-plan.service','daily-plan-ntfy.service','nginx.service','daily-plan-backup.timer','daily-plan-cert-renew.timer']:
         run(['systemctl','is-active','--quiet',service])
-    return {'protected_pages':6,'static_files_match':len(static_files),'production_database':True,'notification_configured':True,'unauthenticated_api':401,'services_active':True,'new_api_registered':True,'history_page':200,'pwa_public_resources':True,'pwa_standalone':True,'private_no_store':True,'auto_stop_api':True,'shared_execution_panel':True,'comparison_apis':2,'today_edit_controls':True,'today_content_surface':True,'return_today_redirect':True,'return_today_login_protected':True,'return_today_running_priority':True,'time_correction_api':True,'correction_schema':True,'shared_icon_controls':True,'network_recovery':True,'goal_border_in_timer_card':True,'short_screen_controls':True}
+    return {'protected_pages':6,'static_files_match':len(static_files),'production_database':True,'notification_configured':True,'notification_channel':notifications['channel'],'unauthenticated_api':401,'services_active':True,'new_api_registered':True,'history_page':200,'pwa_public_resources':True,'pwa_standalone':True,'private_no_store':True,'auto_stop_api':True,'shared_execution_panel':True,'comparison_apis':2,'today_edit_controls':True,'today_content_surface':True,'return_today_redirect':True,'return_today_login_protected':True,'return_today_running_priority':True,'time_correction_api':True,'correction_schema':True,'shared_icon_controls':True,'network_recovery':True,'goal_border_in_timer_card':True,'short_screen_controls':True}
 
 
 def migration(release, source, target):
@@ -182,6 +188,9 @@ def stage(args,release):
         test_env=dict(os.environ, APP_RUNTIME='development', DATABASE_PATH=str(Path(temporary)/'bootstrap.db'), DAILY_PLAN_BACKUP_DIR=str(Path(temporary)/'backups'))
         for key in ('DEEPSEEK_API_KEY','DAILY_PLAN_NTFY_URL','DAILY_PLAN_NTFY_TOPIC','DAILY_PLAN_NTFY_TOKEN'):
             test_env.pop(key,None)
+        for key in tuple(test_env):
+            if key.startswith('DAILY_PLAN_WECOM_'):
+                test_env.pop(key,None)
         result=subprocess.run([str(release/'.venv/bin/python'),'-m','pytest','-o','addopts=','-q','--tb=short'],cwd=release,capture_output=True,text=True,env=test_env)
     print(result.stdout.strip(),flush=True)
     if result.returncode:

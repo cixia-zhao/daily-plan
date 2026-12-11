@@ -29,7 +29,10 @@ _COLUMN_MIGRATIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("focus_group_id", "TEXT"),
         ("stop_reason", "TEXT"),
         ("pause_resolved_at", "TEXT"),
+        ("timer_check_reason", "TEXT"),
+        ("timer_check_resolved_at", "TEXT"),
     ),
+    "execution_reminders": (("kind", "TEXT NOT NULL DEFAULT 'activity'"),),
     "execution_quick_corrections": (
         ("request_json", "TEXT"),
         ("original_state_json", "TEXT"),

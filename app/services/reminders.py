@@ -14,6 +14,8 @@ from fastapi import HTTPException
 from ..database import connect
 from .clock import utc_iso as iso
 from .clock import utc_now
+from .notification_channels import WeComSender, reminder_message
+from .timer_guard import deadline_for
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,7 @@ class NtfySender:
     topic: str
     token: str
     click_url: str | None = None
+    channel = "ntfy"
 
     @classmethod
     def from_environment(cls):
@@ -38,14 +41,10 @@ class NtfySender:
         return cls(base, topic, token, os.getenv("DAILY_PLAN_PUBLIC_URL", "").rstrip("/") or None)
 
     def __call__(self, reminder):
-        body = {
-            "topic": self.topic,
-            "title": "该回来学习了",
-            "message": f"{reminder['label_name'] or '休息'}时间到了，方便时回来继续学习。计时仍在继续。",
-            "tags": ["hourglass_done"],
-        }
-        if self.click_url:
-            body["click"] = f"{self.click_url}/execute?date={reminder['plan_date']}"
+        title, message, link = reminder_message(reminder, self.click_url)
+        body = {"topic": self.topic, "title": title, "message": message, "tags": ["hourglass_done"]}
+        if link:
+            body["click"] = link
         # 凭据只存在服务端环境；不经过数据库、浏览器或日志。
         with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
             response = client.post(self.base_url, json=body, headers={"Authorization": f"Bearer {self.token}"})
@@ -55,12 +54,25 @@ class NtfySender:
                 raise RuntimeError("通知服务没有确认接收")
 
 
+def configured_sender():
+    channel = os.getenv("DAILY_PLAN_NOTIFICATION_CHANNEL", "auto").strip().lower()
+    if channel == "wecom":
+        return WeComSender.from_environment()
+    if channel == "ntfy":
+        return NtfySender.from_environment()
+    if channel in ("", "auto"):
+        return WeComSender.from_environment() or NtfySender.from_environment()
+    return None
+
+
 def notification_status(app):
     preview = bool(getattr(app.state, "ui_preview", False))
-    configured = getattr(app.state, "reminder_sender", None) is not None
+    sender = getattr(app.state, "reminder_sender", None)
+    configured = sender is not None
     return {
         "configured": configured and not preview,
         "preview": preview,
+        "channel": getattr(sender, "channel", None) if not preview else None,
         "message": (
             "独立预览只演示提醒设置，不发送手机通知。"
             if preview
@@ -124,16 +136,16 @@ def reminders_for_segments(connection, segment_ids: list[int]) -> dict[int, dict
     }
 
 
-def _has_actionable_reminders(database_path, now_iso: str) -> bool:
+def _has_actionable_reminders(database_path, current: str, stale: str) -> bool:
     with connect(database_path) as db:
         row = db.execute(
             """SELECT 1 FROM execution_reminders
-               WHERE status='sending'
-                  OR (status='pending' AND (due_at<=? OR segment_id IN (
+               WHERE (status='sending' AND claimed_at<?) OR (status='pending' AND due_at<=?)
+                  OR (status IN ('pending','sending') AND segment_id IN (
                       SELECT id FROM task_execution_segments WHERE ended_at IS NOT NULL
-                  )))
+                  ))
                LIMIT 1""",
-            (now_iso,),
+            (stale, current),
         ).fetchone()
         return row is not None
 
@@ -142,7 +154,8 @@ def dispatch_due(database_path, sender, *, now=None, preview: bool = False):
     """先轻量只读检查；确有待处理提醒时再短事务领取外发，避免空闲抢占写锁。"""
     now = now or utc_now()
     now_str = iso(now)
-    if not _has_actionable_reminders(database_path, now_str):
+    stale = iso(now - timedelta(minutes=2))
+    if not _has_actionable_reminders(database_path, now_str, stale):
         return 0
     claimed = []
     with connect(database_path) as db:
@@ -154,11 +167,12 @@ def dispatch_due(database_path, sender, *, now=None, preview: bool = False):
         db.execute(
             "UPDATE execution_reminders SET status='failed',error='发送结果未确认；请核对手机通知' "
             "WHERE status='sending' AND claimed_at<?",
-            (iso(now - timedelta(minutes=2)),),
+            (stale,),
         )
         rows = db.execute(
-            """SELECT r.*,s.label_name,s.plan_date FROM execution_reminders r
+            """SELECT r.*,s.label_name,s.plan_date,t.title AS task_title FROM execution_reminders r
                JOIN task_execution_segments s ON s.id=r.segment_id
+               JOIN tasks t ON t.id=s.task_id
                WHERE r.status='pending' AND r.due_at<=? AND s.ended_at IS NULL
                ORDER BY r.due_at LIMIT 20""",
             (now_str,),
@@ -181,11 +195,13 @@ def dispatch_due(database_path, sender, *, now=None, preview: bool = False):
     for reminder in claimed:
         with connect(database_path) as db:
             current = db.execute(
-                "SELECT r.status,s.ended_at FROM execution_reminders r "
+                "SELECT r.status,s.ended_at,s.started_at,s.auto_stop_at FROM execution_reminders r "
                 "JOIN task_execution_segments s ON s.id=r.segment_id WHERE r.id=?",
                 (reminder["id"],),
             ).fetchone()
             if not current or current["status"] != "sending" or current["ended_at"] is not None:
+                continue
+            if deadline_for(current, max(now, utc_now())):
                 continue
         try:
             if not preview:
@@ -196,6 +212,7 @@ def dispatch_due(database_path, sender, *, now=None, preview: bool = False):
             logger.warning("提醒外发未确认 (%s)", type(exc).__name__)
             state, error = "failed", "发送未确认，请检查通知通道；计时继续，记录保留"
         with connect(database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "UPDATE execution_reminders SET status=?,sent_at=?,error=? WHERE id=? AND status='sending'",
                 (state, now_str if state in ("sent", "simulated") else None, error, reminder["id"]),
