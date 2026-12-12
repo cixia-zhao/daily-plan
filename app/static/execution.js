@@ -72,7 +72,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     if (!segment || timingBlocked() || segmentEditBusy) return;
     segmentDialogDate = dateInput.value;
     $('#segment-edit-title').textContent = segment.ended_at ? '编辑时间段' : '编辑运行中记录';
-    $('#segment-edit-context').textContent = `${segment.task_title} · ${timeCategoryNames[segmentTimeCategory(segment)]}${segment.is_estimated ? ' · 补记·估计' : ''}`;
+    $('#segment-edit-context').textContent = `${segment.task_title} ${timeCategoryNames[segmentTimeCategory(segment)]}${segment.is_estimated ? '（补记估算）' : ''}`;
     $('#segment-edit-error').hidden = true;
     $('#segment-edit-content').innerHTML = segmentEditorHtml(segment, false, { open: true });
     wireSegmentEditors($('#segment-edit-content'));
@@ -205,7 +205,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     document.body.classList.toggle('execution-panel-open', shown);
     document.body.classList.toggle('execution-is-running', Boolean(active));
     $('#execution-overlay').classList.toggle('has-running', Boolean(active));
-    $('#execution-controls-title').textContent = recordsOnly ? `${dateInput.value} · 时间记录` : '计时与记录';
+    $('#execution-controls-title').textContent = recordsOnly ? `${dateInput.value} 时间记录` : '计时与记录';
     $('#execution-mini-title').textContent = active ? `${active.task_title}${active.label_name ? '／' + active.label_name : ''}` : '';
     if (!shown) {
       if (mainNode) mainNode.inert = false;
@@ -1408,7 +1408,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     return `
       <article class="timeline-card ${isDraft ? 'draft' : ''}" data-segment-id="${segment.id}" data-original-segment="${esc(JSON.stringify(editorState?.original || original))}">
         ${isDraft ? '' : `<details class="segment-details" ${editorState?.open ? 'open' : ''}>
-        <summary class="segment-summary"><span class="segment-summary-time">${esc(segmentTimeRange(original))}</span><span class="segment-summary-task">${esc(original.task_title)}／${esc(original.label_name || (original.segment_kind === 'effective' ? '未细分' : '未命名标签'))}${original.is_estimated ? ' · 补记·估计' : ''}</span><span class="segment-summary-duration">${segmentDuration(original.seconds)}${original.included === false ? ' · 不计入' : ` · ${timeCategoryNames[segmentTimeCategory(original)]}`}</span><span class="segment-summary-action">编辑</span></summary>`}
+        <summary class="segment-summary"><span class="segment-summary-time">${esc(segmentTimeRange(original))}</span><span class="segment-summary-task">${esc(original.task_title)}／${esc(original.label_name || (original.segment_kind === 'effective' ? '未细分' : '未命名标签'))}${original.is_estimated ? '（补记估算）' : ''}</span><span class="segment-summary-duration">${segmentDuration(original.seconds)}${original.included === false ? ' 不计入' : ` ${timeCategoryNames[segmentTimeCategory(original)]}`}</span><span class="segment-summary-action">编辑</span></summary>`}
         <div class="segment-editor">
         ${!isDraft && segment.included === false ? '<p class="muted">此段保留记录，不计入统计</p>' : ''}
         <div class="timeline-form">

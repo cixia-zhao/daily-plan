@@ -4,7 +4,8 @@
 .review-week-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;color:var(--muted);font-size:14px}
 .review-week-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .review-week-actions button{min-height:44px;padding:8px 12px}
-.review-week-steps{display:flex;gap:3px;overflow-x:auto;padding:3px 0 0;scrollbar-width:none;overscroll-behavior-x:contain}
+.review-week-items{display:flex;gap:3px;width:max-content;min-width:100%}
+.review-week-steps{overflow-x:auto;padding:3px 0 0;scrollbar-width:none;overscroll-behavior-x:contain}
 .review-week-steps::-webkit-scrollbar{display:none}
 .review-week-scroll-hint{margin:0 0 6px;color:var(--muted);font-size:12px;line-height:1.6}
 .review-date-page>.load-retry{margin-bottom:12px;min-height:44px}
@@ -18,7 +19,6 @@
 .weekly-outcome-link:hover{color:var(--accent)}
 /* 选中鱼骨与正文共用纸面，沿原下边缘接续，不额外绘制连接杆。 */
 .review-week-step-slot{position:relative;flex:1 0 88px;min-width:0;padding-bottom:8px}
-.review-week-step-slot.is-active::after{content:"";position:absolute;bottom:0;left:0;right:12px;height:9px;background:var(--surface);pointer-events:none}
 
 .review-week-step{position:relative;display:flex;width:100%;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:64px;padding:10px 20px;border:0;border-radius:0;color:var(--muted);background:var(--soft);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%,12px 50%)}
 .review-week-step-slot:first-child .review-week-step{clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%)}
@@ -27,7 +27,7 @@
 .review-date-page>#review-loading{margin:0 0 12px}
 .review-week-step strong{font-size:15px;white-space:nowrap;font-weight:500}
 .review-week-step small{display:flex;align-items:center;gap:5px;font-size:11px;white-space:nowrap}
-.review-week-step:hover:not(:disabled){background:#e6dfd2;color:var(--ink)}
+@media (hover:hover){.review-week-step:hover:not(:disabled){background:#e6dfd2;color:var(--ink)}}
 .review-week-step.is-active,.review-week-step.is-active:hover{background:var(--surface);color:var(--ink)}
 .review-week-step.is-active::before{content:"";position:absolute;top:0;left:16px;right:20px;height:2px;background:var(--accent)}
 .review-week-step.is-active strong{font-weight:650}
@@ -126,4 +126,26 @@
 @media(max-width:760px){
  .review-week-heading{flex-wrap:wrap}
  #review-selected-label{line-height:1.6}
+}
+
+.review-week-track{position:relative}
+.review-week-track::before,.review-week-track::after{
+  content:"";position:absolute;inset-block:0;width:23px;z-index:1;pointer-events:none;
+  opacity:0;transition:opacity 140ms ease;
+}
+.review-week-track::before{left:0;background:linear-gradient(to right,var(--paper),transparent)}
+.review-week-track::after{right:0;background:linear-gradient(to left,var(--paper),transparent)}
+.review-week-track.fade-left::before,.review-week-track.fade-right::after{opacity:1}
+.review-task-detail>summary{
+  justify-content:space-between;padding:0 14px;font-weight:500;background:var(--surface);
+  border:1px solid var(--line);border-radius:9px;list-style:none;
+}
+.review-task-detail>summary::-webkit-details-marker{display:none}
+.review-task-detail>summary .ui-icon{color:var(--accent);transition:transform 160ms ease}
+.review-task-detail[open]>summary .ui-icon{transform:rotate(180deg)}
+.review-task-detail>summary:active{background:var(--soft)}
+.review-task-detail>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (hover:hover){.review-task-detail>summary:hover{border-color:var(--accent)}}
+@media (prefers-reduced-motion:reduce){
+  .review-week-track::before,.review-week-track::after,.review-task-detail>summary .ui-icon{transition:none}
 }

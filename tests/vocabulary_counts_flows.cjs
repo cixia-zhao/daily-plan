@@ -54,7 +54,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Er
   await show();await form.locator('[name=new_words]').fill('77');await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
   assert.equal((await api(`vocabulary-counts/${day}`)).vocabulary_counts.new_words,40,'取消不保存');
   await page.goto(`${base}/review?date=${day}`);await page.locator('#daily-word-count-summary').waitFor();
-  assert.match(await page.locator('#daily-word-count-summary').innerText(),/新学 40 个 · 复习 150 个/);
+  assert.match(await page.locator('#daily-word-count-summary').innerText(),/新学 40 个，复习 150 个/);
   assert.equal((await api(`vocabulary-counts/${other}`)).vocabulary_counts,null,'其他日期词数严格隔离');
   await open();await page.locator('#word-count-delete').click();await page.locator('#word-count-delete').click();await modal.waitFor({state:'hidden'});
   assert.equal((await api(`vocabulary-counts/${day}`)).vocabulary_counts,null);

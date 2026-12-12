@@ -51,16 +51,16 @@ window.PlanVisuals = (() => {
   function summary(node, data) {
     if (!node || !data) return;
     const entries=Object.entries(data.categories).filter(([,seconds])=>seconds>0);
-    node.innerHTML=`<div class="time-summary-heading"><h2>已记录时间去向</h2><span>合计 ${duration(data.recorded_seconds)}</span></div>
+    node.innerHTML=`<div class="time-summary-heading"><h2>时间分布</h2><span>合计 ${duration(data.recorded_seconds)}</span></div>
       ${entries.length?`<div class="composition-strip" aria-hidden="true">${entries.map(([category,seconds])=>`<span class="time-texture ${category}" style="flex:${seconds}"></span>`).join('')}</div>`:'<p class="muted">还没有时间记录</p>'}
-      <dl class="composition-labels">${entries.map(([category,seconds])=>`<div><dt><i class="time-texture ${category}" aria-hidden="true"></i>${esc(timeCategoryNames[category]||category)}</dt><dd>${duration(seconds)}</dd><small>${(seconds/Math.max(1,data.recorded_seconds)*100).toFixed(1)}%</small></div>`).join('')}</dl>
-      <p class="chart-footnote">只包含已记录时间，空档不推断为休息。学习有效率 = 有效 ÷（有效 + 分心）。</p>`;
+      <dl class="composition-labels">${entries.map(([category,seconds])=>`<div><dt><i class="time-texture ${category}" aria-hidden="true"></i>${esc(timeCategoryNames[category]||category)}</dt><dd>${duration(seconds)}</dd><small>${(seconds/Math.max(1,data.recorded_seconds)*100).toFixed(1).replace(/\.0$/,'')}%</small></div>`).join('')}</dl>
+      <p class="chart-footnote">仅统计已记录的时间，空档不推断为休息。<br>学习有效率 = 有效学习 ÷（有效学习 + 分心）</p>`;
   }
   function projects(node, items, {previous=true, currentHas=true, prefix='比前一天', previousLabel='前一天', details=''}={}) {
     const visible=items.filter(item=>item.current_seconds>0||item.previous_seconds>0);
     const raw=Math.max(60,...visible.flatMap(item=>[item.current_seconds,previous?item.previous_seconds:0]));
     const step=raw>1800?1800:300, max=Math.ceil(raw/step)*step;
-    node.innerHTML=`<div class="project-legend"><span><i class="legend-current"></i>有效时间</span>${previous?`<span><i class="legend-previous"></i>${previousLabel}</span>`:''}<span>单位：分钟 · 同一刻度</span></div>
+    node.innerHTML=`<div class="project-legend"><span><i class="legend-current"></i>有效时间</span>${previous?`<span><i class="legend-previous"></i>${previousLabel}</span>`:''}<span>单位为分钟</span></div>
       ${visible.length?visible.map(item=>`<article class="project-comparison" data-category="${esc(item.category)}" style="--project-color:${color(item.category)}">
         <div class="project-comparison-heading"><strong>${esc(item.title)}</strong><span>${currentHas?duration(item.current_seconds):'无记录'}</span></div>
         <div class="project-comparison-track" aria-hidden="true"><span class="project-current" style="width:${item.current_seconds/max*100}%"></span>${previous?`<span class="project-previous" style="left:${Math.min(100,item.previous_seconds/max*100)}%"></span>`:''}</div>
@@ -68,15 +68,21 @@ window.PlanVisuals = (() => {
       </article>`).join(''):'<p class="muted">记录后即可查看各项目的有效投入。</p>'}
       ${visible.length?`<div class="project-scale" aria-hidden="true"><span>0</span><span>${max/120}</span><span>${max/60} 分</span></div>`:''}${details}`;
   }
+  function dailyMinutes(seconds) {
+    if (seconds == null || seconds < 60) return metric(seconds);
+    return `${Math.floor(seconds/60)}<span class="metric-unit">分</span>`;
+  }
   function daily(result) {
     const comparison=result.comparison||{}, categories=result.time_summary.categories;
     const has=comparison.current_has_execution;
     $('#daily-visual-metrics').innerHTML=[
-      ['有效学习',metric(has?categories.learning:null),change(comparison.effective_difference_seconds)],
-      ['分心',metric(has?categories.distraction:null),change(comparison.distraction_difference_seconds)],
-      ['学习有效率',result.time_summary.effective_ratio===null?'—':`${(result.time_summary.effective_ratio*100).toFixed(1).replace(/\.0$/,'')}%`,change(comparison.efficiency_difference_points,'比前一天','points')],
+      ['有效学习',dailyMinutes(has?categories.learning:null),change(comparison.effective_difference_seconds,'')],
+      ['分心',dailyMinutes(has?categories.distraction:null),change(comparison.distraction_difference_seconds,'')],
+      ['学习有效率',result.time_summary.effective_ratio===null?'—':`${(result.time_summary.effective_ratio*100).toFixed(1).replace(/\.0$/,'')}%`,change(comparison.efficiency_difference_points,'','points')],
     ].map(([name,value,delta])=>`<article><span>${name}</span><strong>${value}</strong><small>${delta}</small></article>`).join('');
-    $('#daily-comparison-caption').textContent=`${result.date} 对比 ${comparison.previous_date||'前一天'}${comparison.in_progress?' · 今天进行中，前一天为全天记录':''}${!comparison.previous_has_execution?' · 前一天无执行记录':''}`;
+    $('#daily-comparison-caption').textContent=!comparison.previous_has_execution
+      ? '前一天没有执行记录'
+      : comparison.in_progress ? '今天截至目前，与昨天全天对比' : `与 ${comparison.previous_date?.slice(5).replace('-','/') || '前一天'} 对比`;
     projects($('#daily-project-chart'),comparison.projects||[],{previous:comparison.previous_has_execution,currentHas:has});
     summary($('#daily-time-summary'),result.time_summary);
   }

@@ -38,7 +38,7 @@
 .review-project-section{padding:0 0 28px;border-bottom:1px solid var(--line)}
 .review-project-section h2{font-size:22px;margin:0 0 18px}
 .review-project-section .section-heading{margin-bottom:10px}
-.review-task-detail{border-top:1px solid var(--line);margin-top:28px;padding-top:6px}
+.review-task-detail{margin-top:28px;padding-top:6px}
 .review-task-detail>summary{font-size:14px;min-height:44px;display:flex;align-items:center;cursor:pointer}
 .review-secondary-stats{display:flex;gap:16px 28px;flex-wrap:wrap;color:var(--muted);font-size:13px;padding:18px 0;border-top:1px solid var(--line);line-height:1.8}
 .review-secondary-stats article{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
@@ -88,3 +88,4 @@
  .weekly-plot-targets{bottom:-48px}
  .weekly-context strong{font-size:22px}
 }
+.execution-board-lists .board-breakdown{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

@@ -428,19 +428,19 @@ function renderTaskExecutionBoard(container, boards, emptyHtml = '') {
           <div>
             <h4>有效细分</h4>
             ${board.effective_labels?.length
-              ? `<ul>${board.effective_labels.map(label => `<li>${esc(label.label_name)} · ${formatMinutes(label.minutes, label.seconds)} · ${formatPercent(label.effective_share)}</li>`).join('')}</ul>`
+              ? `<ul>${board.effective_labels.map(label => `<li class="board-breakdown"><span>${esc(label.label_name)}</span><span>${formatMinutes(label.minutes, label.seconds)}</span><span>${formatPercent(label.effective_share)}</span></li>`).join('')}</ul>`
               : '<p class="muted">还没有有效细分记录</p>'}
           </div>
           <div>
             <h4>分心</h4>
             ${board.counted_labels?.length
-              ? `<ul>${board.counted_labels.map(label => `<li>${esc(label.label_name)} · ${formatMinutes(label.minutes, label.seconds)} · ${label.count} 次</li>`).join('')}</ul>`
+              ? `<ul>${board.counted_labels.map(label => `<li class="board-breakdown"><span>${esc(label.label_name)}</span><span>${formatMinutes(label.minutes, label.seconds)}</span><span>${label.count} 次</span></li>`).join('')}</ul>`
               : '<p class="muted">还没有分心记录</p>'}
           </div>
           <div>
             <h4>休息、生活与外部打断</h4>
             ${board.interrupt_labels?.length
-              ? `<ul>${board.interrupt_labels.map(label => `<li>${esc(label.label_name)} · ${formatMinutes(label.minutes, label.seconds)} · ${label.count} 次</li>`).join('')}</ul>`
+              ? `<ul>${board.interrupt_labels.map(label => `<li class="board-breakdown"><span>${esc(label.label_name)}</span><span>${formatMinutes(label.minutes, label.seconds)}</span><span>${label.count} 次</span></li>`).join('')}</ul>`
               : '<p class="muted">还没有非学习记录</p>'}
           </div>
         </div>

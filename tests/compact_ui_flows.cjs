@@ -124,7 +124,7 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
     await page.locator('#confirm-accept').tap();
     await page.locator('#restore-reset').waitFor();
     await page.locator('.primary-nav [data-nav=review]').tap();
-    await page.waitForFunction(() => document.querySelector('#daily-completed').textContent === '0 / 0' && document.querySelector('#review-workspace-content').getAttribute('aria-busy') === 'false');
+    await page.waitForFunction(() => document.querySelector('#daily-completed').textContent === '无主任务' && document.querySelector('#review-workspace-content').getAttribute('aria-busy') === 'false');
     assert.equal((await api(`daily-execution/${date}`)).plan, null);
     assert.deepEqual(errors, []);
     console.log('PASS: 四种视口计划工具栏、复盘日周切换、月历、清单日期保留、卡片设置默认折叠与展开保留、按钮一致、复盘页签切换/输入保留/保存/键盘');

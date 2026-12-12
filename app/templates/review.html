@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}复盘 · 今日航线{% endblock %}
+{% block title %}今日航线的复盘{% endblock %}
 {% block page %}review{% endblock %}
 {% block content %}
 {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
@@ -15,7 +15,9 @@
     </div>
   </div>
   <p id="review-week-scroll-hint" class="review-week-scroll-hint" hidden></p>
-  <div id="review-week-steps" class="review-week-steps" role="tablist" aria-label="选择日复盘或周复盘"></div>
+  <div class="review-week-track">
+    <div id="review-week-steps" class="review-week-steps" role="tablist" aria-label="选择日复盘或周复盘"><div class="review-week-items" role="presentation"></div></div>
+  </div>
 </section>
 <div class="review-date-page">
 <button id="replacement-day-link" class="ghost-button replacement-day-link" type="button" hidden>查看该天日复盘</button>
@@ -35,16 +37,16 @@
 <p id="daily-comparison-caption" class="comparison-caption"></p>
 <section id="daily-visual-metrics" class="visual-metrics" aria-label="当天有效学习、分心与前一天比较"></section>
 <section class="review-project-section" aria-label="项目有效投入比较">
-  <div class="section-heading"><div><h2>执行结构</h2></div></div>
+  <div class="section-heading"><div><h2>各科投入</h2></div></div>
   <div id="daily-execution-board-empty" class="muted">这一天还没有执行记录。</div>
-  <div id="daily-execution-board"><div id="daily-project-chart"></div><details class="review-task-detail"><summary>任务明细 · 有效细分、分心与休息</summary><div id="daily-execution-details" class="execution-board-grid"></div></details></div>
+  <div id="daily-execution-board"><div id="daily-project-chart"></div><details class="review-task-detail"><summary>任务明细<svg class="ui-icon" aria-hidden="true"><use href="{{ ui_sprite }}#down"></use></svg></summary><div id="daily-execution-details" class="execution-board-grid"></div></details></div>
 </section>
-<button id="review-records-open" class="ghost-button review-records-open" type="button">编辑时间记录 <span aria-hidden="true">↗</span></button>
+<button id="review-records-open" class="ghost-button review-records-open" type="button">编辑时间记录 <svg class="ui-icon" aria-hidden="true"><use href="{{ ui_sprite }}#edit"></use></svg></button>
 <section id="daily-time-summary" class="time-summary-section" aria-label="当天已记录时间去向"></section>
 <p id="daily-word-count-summary" class="learning-outcome-summary" hidden></p>
 <p id="daily-outcome-summary" class="learning-outcome-summary" hidden></p>
 <section class="review-secondary-stats" id="daily-review-metrics" aria-label="计划与完成情况">
-  <article><span>主任务完成</span><strong id="daily-completed">—</strong><small id="daily-total">共 — 项</small></article>
+  <article><span>主任务完成</span><strong id="daily-completed">—</strong></article>
   <article><span>目标</span><strong id="daily-main-minutes">—</strong><small id="daily-main-actual">实际 —</small></article>
   <article><span>副航线有效</span><strong id="daily-sub-minutes">—</strong></article>
 </section>

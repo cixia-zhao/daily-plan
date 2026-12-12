@@ -29,7 +29,18 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Erro
   assert.match(await page.locator('#daily-visual-metrics').innerText(),/多 15 分/);
   assert.equal(await page.locator('#daily-project-chart .project-comparison').count(),2);
   assert.equal(await page.locator('#daily-time-summary .composition-strip>span').count(),3);
-  for(const width of [360,390,768,1024]){
+  const strip=page.locator('#review-week-steps');
+  for(const [fraction,left,right] of [[0,false,true],[.5,true,true],[1,true,false]]){
+   await strip.evaluate((el,f)=>el.scrollLeft=(el.scrollWidth-el.clientWidth)*f,fraction);
+   await page.waitForFunction(([l,r])=>{
+    const track=document.querySelector('.review-week-track');
+    return Number(getComputedStyle(track,'::before').opacity)===Number(l)
+      && Number(getComputedStyle(track,'::after').opacity)===Number(r);
+   },[left,right]);
+  }
+  assert.equal(await page.locator('#daily-visual-metrics strong').first().textContent(),'65分');
+  assert.doesNotMatch(await page.locator('#daily-data-content').innerText(),/[·•]/);
+  for(const width of [320,360,390,768,1024]){
    await page.setViewportSize({width,height:844});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'复盘整页不得横向溢出');
    if(width<=390){

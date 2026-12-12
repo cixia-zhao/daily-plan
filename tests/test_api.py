@@ -1127,7 +1127,7 @@ def test_backup_export_downloads_valid_sqlite_snapshot(tmp_path):
     assert any(path.name.startswith("daily_plan-") for path in backup_dir.iterdir())
 
 
-def test_reclassified_default_label_keeps_editable_historical_snapshot(tmp_path):
+def test_reclassified_default_label_keeps_editable_historical_snapshot(tmp_path, monkeypatch):
     client = make_client(tmp_path)
     today = date.today().isoformat()
     draft = client.post('/api/daily-plans/draft', json={
@@ -1158,6 +1158,8 @@ def test_reclassified_default_label_keeps_editable_historical_snapshot(tmp_path)
         **segment, 'started_at': f'{today}T09:00:00', 'ended_at': f'{today}T09:05:00'
     })
     assert rejected.status_code == 422
+    # 新计时须在样例记录之后，避免凌晨运行时与上午记录重叠。
+    monkeypatch.setattr("app.api._now_iso", lambda: f"{today}T12:00:00")
     started = client.post(f'/api/daily-execution/{today}/labels/start', json={
         'task_id': task['id'], 'label_id': 'counted_toilet'
     })

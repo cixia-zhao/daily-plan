@@ -119,7 +119,12 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
   const dayResult=await (await page.request.get(`${baseUrl}/api/daily-review/${day}`)).json();
   assert.equal(dayResult.english_minutes,0);assert.equal(dayResult.vocabulary_minutes,0);
   await page.waitForFunction(()=>document.querySelector('#daily-execution-board')?.textContent.includes('休息'));
-  assert.match(await page.locator('#daily-execution-board').innerText(),/休息/);
+  const detail = page.locator('.review-task-detail > summary');
+  assert.equal(await detail.innerText(),'任务明细');
+  await detail.click();
+  assert.match(await page.locator('#daily-execution-details').innerText(),/休息/);
+  await detail.press('Space');
+  assert.equal(await page.locator('#daily-execution-details').isVisible(),false);
   await noOverflow();
   await page.goto(`${baseUrl}/weekly?date=${day}`);
   await page.waitForFunction(()=>document.querySelector('#weekly-total-time')?.textContent.includes('分'));

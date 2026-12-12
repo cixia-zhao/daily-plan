@@ -69,8 +69,8 @@ if (page === 'review') {
       const id = `${scope}:${key}:${group}`;
       const localTime = draftTime(draft,fields);
       const localNote = storageError ? '暂存不可用，请勿关闭页面；请保存到服务器。'
-        : `已在此设备暂存${localTime ? ` · ${localTime}` : ''}，尚未保存到服务器。`;
-      const readTime = loaded.readAt ? ` · 核对于 ${statusTime(loaded.readAt)}` : '';
+        : `已在此设备暂存${localTime ? ` ${localTime}` : ''}，尚未保存到服务器。`;
+      const readTime = loaded.readAt ? `，核对于 ${statusTime(loaded.readAt)}` : '';
       node.textContent = saving.has(id) ? '保存中…' : saveErrors.has(id) ? saveMessages.get(id) : dirty
         ? localNote
         : saveMessages.get(id) || (group === 'review'
@@ -148,7 +148,7 @@ if (page === 'review') {
         captureDraft();
       } else persistDraft(scope,key);
       saveErrors.delete(id);
-      saveMessages.set(id,`已保存到服务器 · ${statusTime(new Date().toISOString())}`);
+      saveMessages.set(id,`已保存到服务器 ${statusTime(new Date().toISOString())}`);
     } catch(error) {
       saveErrors.add(id);
       saveMessages.set(id,'保存失败；已保留草稿，请重试。');
@@ -204,10 +204,9 @@ if (page === 'review') {
     PlanVisuals.daily(result);
     const counts=result.vocabulary_counts;
     $('#daily-word-count-summary').hidden=!counts;
-    $('#daily-word-count-summary').textContent=counts ? `背单词：新学 ${counts.new_words} 个 · 复习 ${counts.review_words} 个（当天记录，不折算时长）` : '';
+    $('#daily-word-count-summary').textContent=counts ? `背单词：新学 ${counts.new_words} 个，复习 ${counts.review_words} 个（当天记录，不折算时长）` : '';
 
-    $('#daily-completed').textContent = `${result.main_completed_count} / ${result.main_task_count}`;
-    $('#daily-total').textContent = `共 ${result.main_task_count} 项主任务`;
+    $('#daily-completed').textContent = result.main_task_count ? `${result.main_completed_count} / ${result.main_task_count}` : '无主任务';
     $('#daily-main-minutes').textContent = `${result.main_planned_minutes} 分`;
     $('#daily-main-actual').textContent = `实际 ${formatMinutes(result.main_actual_minutes,result.main_actual_seconds)}`;
     $('#daily-sub-minutes').textContent = formatMinutes(result.sub_actual_minutes,result.sub_actual_seconds);
@@ -256,8 +255,8 @@ if (page === 'review') {
       const percent = comparison.change_ratio === null ? '' : `（${Math.abs(comparison.change_ratio * 100).toFixed(1)}%）`;
       summary.textContent = !comparison.current_has_execution ? '本周尚无执行记录，暂不比较增减。' : comparison.previous_seconds === 0
         ? '上周同期暂无投入，先记录这一周。'
-        : `较上周同期${difference === 0 ? '持平' : `${difference > 0 ? '增加' : '减少'} ${delta}${percent}`} · 上周同期 ${previous}`;
-      range.textContent = `主航线投入总计 · ${comparison.start_date}—${comparison.through_date} 对比 ${comparison.previous_start_date}—${comparison.previous_end_date}${comparison.in_progress ? ' · 本周统计截至今天' : ' · 两个完整自然周'}`;
+        : `较上周同期${difference === 0 ? '持平' : `${difference > 0 ? '增加' : '减少'} ${delta}${percent}`}，上周同期 ${previous}`;
+      range.textContent = `主航线投入总计 ${comparison.start_date}—${comparison.through_date} 对比 ${comparison.previous_start_date}—${comparison.previous_end_date}${comparison.in_progress ? '，本周统计截至今天' : '，两个完整自然周'}`;
     } else { summary.textContent = '这一周尚未开始'; range.textContent = '开始记录后再与上周同期比较。'; }
     const drawChart = mode => {
       PlanVisuals.weekly($('#weekly-day-bars'),result,mode,date=>navigate(date,'daily'));
@@ -290,12 +289,12 @@ if (page === 'review') {
     const steps = result.weekday_progress.days.map((day,index) => ({...day, scope:replace && index === replacement ? 'weekly' : 'daily'}));
     if (!replace) steps.push({date:selectedDate, label:'周复盘', scope:'weekly'});
     const hadFocus = document.activeElement?.classList.contains('review-week-step');
-    $('#review-week-steps').innerHTML = steps.map(step => {
+    $('.review-week-items').innerHTML = steps.map(step => {
       const active = selectedScope === step.scope && (step.scope === 'weekly' || selectedDate === step.date);
       const future = step.scope === 'daily' && step.date > todayIso();
       const state = step.has_review ? '已复盘' : step.has_execution ? '已记录' : step.scope === 'weekly' ? '整周' : step.date > todayIso() ? '未到' : '待记录';
       const text = step.scope === 'weekly' ? '周复盘' : step.label;
-      return `<div class="review-week-step-slot ${active ? 'is-active' : ''}" role="presentation"><button id="review-step-${step.scope}-${step.date}" type="button" class="review-week-step ${active ? 'is-active' : ''} ${step.date === todayIso() ? 'is-today' : ''} ${step.has_review ? 'has-review' : step.has_execution ? 'has-execution' : ''}" role="tab" aria-selected="${active}" aria-controls="review-workspace-content" tabindex="${active ? 0 : -1}" data-date="${step.date}" data-scope="${step.scope}" ${future ? 'disabled' : ''} aria-label="${text} ${step.date}，${state}"><strong>${text}</strong><small>${replace && step.scope === 'weekly' ? step.label : step.scope === 'weekly' ? '本周' : step.date.slice(5).replace('-','/')}<span class="review-step-dot" aria-hidden="true"></span></small></button></div>`;
+      return `<div class="review-week-step-slot ${active ? 'is-active' : ''}" role="presentation"><button id="review-step-${step.scope}-${step.date}" type="button" class="review-week-step ${active ? 'is-active' : ''} ${step.scope === 'daily' && step.date === todayIso() ? 'is-today' : ''} ${step.has_review ? 'has-review' : step.has_execution ? 'has-execution' : ''}" role="tab" aria-selected="${active}" aria-controls="review-workspace-content" tabindex="${active ? 0 : -1}" data-date="${step.date}" data-scope="${step.scope}" ${future ? 'disabled' : ''} aria-label="${text} ${step.date}，${state}"><strong>${text}</strong><small>${replace && step.scope === 'weekly' ? step.label : step.scope === 'weekly' ? '本周' : step.date.slice(5).replace('-','/')}<span class="review-step-dot" aria-hidden="true"></span></small></button></div>`;
     }).join('');
     const buttons = $$('.review-week-step');
     if (!buttons.some(button => button.tabIndex === 0)) buttons.find(button => !button.disabled)?.setAttribute('tabindex','0');
@@ -312,11 +311,7 @@ if (page === 'review') {
     });
     if (hadFocus) $('.review-week-step.is-active')?.focus({preventScroll:true});
     const active = $('.review-week-step.is-active');
-    const strip = $('#review-week-steps');
-    if (active) {
-      const buttonBox = active.getBoundingClientRect(), stripBox = strip.getBoundingClientRect();
-      strip.scrollTo({left:strip.scrollLeft + buttonBox.left - stripBox.left - (strip.clientWidth - buttonBox.width) / 2,behavior:'auto'});
-    }
+    revealWeekStep(active);
     updateWeekScrollHint();
     const link = $('#replacement-day-link');
     const viewingReplacementDay = selectedScope === 'daily' && selectedDate === result.days[replacement].date;
@@ -325,18 +320,33 @@ if (page === 'review') {
     link.disabled = selectedScope === 'weekly' && result.days[replacement].date > todayIso();
     link.onclick = () => navigate(selectedScope === 'weekly' ? result.days[replacement].date : selectedDate, selectedScope === 'weekly' ? 'daily' : 'weekly');
     const inProgress = result.start_date <= todayIso() && todayIso() <= result.end_date;
-    $('#review-selected-label').textContent = selectedScope === 'weekly' ? `${formatDateLabel(result.start_date)} — ${formatDateLabel(result.end_date)}` : `${labels[weekday(selectedDate)]} · ${selectedDate.replaceAll('-','/')}`;
+    $('#review-selected-label').textContent = selectedScope === 'weekly' ? `${formatDateLabel(result.start_date)} — ${formatDateLabel(result.end_date)}` : `${labels[weekday(selectedDate)]}　${selectedDate.replaceAll('-','/')}`;
     const periodStatus = $('#review-period-status');
     periodStatus.hidden = selectedScope !== 'weekly';
-    periodStatus.textContent = inProgress ? '本周进行中 · 统计截至今天' : result.start_date > todayIso() ? '这一周尚未开始' : '整周已结束';
+    periodStatus.textContent = inProgress ? '本周进行中，统计截至今天' : result.start_date > todayIso() ? '这一周尚未开始' : '整周已结束';
     $('#review-next-week').disabled = dateOffset(result.start_date,7) > todayIso();
     $('#review-workspace-content').setAttribute('aria-labelledby',active?.id || 'review-selected-label');
   }
 
+  function revealWeekStep(active) {
+    if (!active) return;
+    const strip = $('#review-week-steps');
+    const button = active.getBoundingClientRect();
+    const offset = strip.scrollLeft + button.left - strip.getBoundingClientRect().left;
+    const center = offset - (strip.clientWidth - button.width) / 2;
+    const end = strip.scrollWidth - strip.clientWidth;
+    // 靠近首尾时让整枚日期露出，避免为居中只留下半个标签。
+    const threshold = Math.min(button.width * .75, (strip.clientWidth - button.width) / 3);
+    const left = center < threshold ? 0 : end - center < threshold ? end : center;
+    strip.scrollTo({left, behavior:'auto'});
+  }
+
   function updateWeekScrollHint() {
     const strip = $('#review-week-steps'), hint = $('#review-week-scroll-hint');
-    const left = strip.scrollLeft > 2;
-    const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2;
+    const left = strip.scrollLeft > 1;
+    const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+    strip.parentElement.classList.toggle('fade-left', left);
+    strip.parentElement.classList.toggle('fade-right', right);
     hint.hidden = !left && !right;
     hint.textContent = left && right ? '左右滑动查看本周其他日期' : left ? '向左滑动查看本周其他日期' : '向右滑动查看本周其他日期';
   }
@@ -345,12 +355,12 @@ if (page === 'review') {
   new ResizeObserver(()=>{
     const strip = $('#review-week-steps'), active = $('.review-week-step.is-active');
     if (active && strip.clientWidth !== weekStripWidth) {
-      const buttonBox = active.getBoundingClientRect(), stripBox = strip.getBoundingClientRect();
-      strip.scrollTo({left:strip.scrollLeft + buttonBox.left - stripBox.left - (strip.clientWidth - buttonBox.width)/2,behavior:'auto'});
+      revealWeekStep(active);
     }
     weekStripWidth = strip.clientWidth;
     updateWeekScrollHint();
   }).observe($('#review-week-steps'));
+  new ResizeObserver(updateWeekScrollHint).observe($('.review-week-items'));
 
   async function loadDailyReview(dateValue) { return api(`/api/daily-review/${dateValue}`); }
   async function loadWorkspace(dateValue, scope, capture=true) {

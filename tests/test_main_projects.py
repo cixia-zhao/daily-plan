@@ -12,7 +12,7 @@ def set_projects(client, categories, titles=None, minutes=None):
         'draft_main_minutes_by_category':{**settings['draft_main_minutes_by_category'],**(minutes or {})}})
 
 
-def test_custom_project_full_lifecycle_order_and_history_unchanged(tmp_path):
+def test_custom_project_full_lifecycle_order_and_history_unchanged(tmp_path, monkeypatch):
     client=client_for(tmp_path);old_day=date.today()-timedelta(days=1)
     old_plan=plan_for(client,old_day);old_math=next(t for t in old_plan['tasks'] if t['category']=='math')
     record(client,old_day,old_math,'09:00:00','09:15:00')
@@ -36,6 +36,8 @@ def test_custom_project_full_lifecycle_order_and_history_unchanged(tmp_path):
     label=client.post(f'/api/settings/effective-labels/{category}',json={'name':'练习曲'});assert label.status_code==201,label.text
     record(client,day,guitar,'10:00:00','10:20:00')
     record(client,day,guitar,'11:00:00','11:50:00','counted_label','counted_game')
+    # 固定在最后一段样例记录 11:50 之后。
+    monkeypatch.setattr("app.api._now_iso", lambda: f"{day}T12:00:00")
     active=client.post(f'/api/daily-execution/{day}/tasks/start',json={'task_id':guitar['id']})
     assert active.status_code==200,active.text
     assert client.post(f'/api/daily-execution/{day}/stop').status_code==200

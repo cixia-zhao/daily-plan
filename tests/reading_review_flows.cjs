@@ -60,14 +60,14 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.goto(`${base}/review?date=${day}`);await ready();await page.locator('#review-reflection-tab').click();
   const field=page.locator('[name=tomorrow_focus]'),status=page.locator('#daily-review-save-status');
   await field.fill('带暂存时间的复盘');
-  const firstStatus=await status.innerText();assert.match(firstStatus,/此设备暂存 · \d\d:\d\d:\d\d/);
+  const firstStatus=await status.innerText();assert.match(firstStatus,/此设备暂存 \d\d:\d\d:\d\d/);
   await page.clock.runFor(61000);await page.reload();await ready();await page.locator('#review-reflection-tab').click();
   assert.equal(await field.inputValue(),'带暂存时间的复盘');assert.equal(await status.innerText(),firstStatus,'刷新不能冒充新的暂存时间');
   await page.locator('#daily-review-form button[type=submit]').click();
   await page.waitForFunction(()=>document.querySelector('#daily-review-save-status').textContent.includes('已保存到服务器'));
-  assert.match(await status.innerText(),/已保存到服务器 · \d\d:\d\d:\d\d/);
+  assert.match(await status.innerText(),/已保存到服务器 \d\d:\d\d:\d\d/);
   await page.reload();await ready();await page.locator('#review-reflection-tab').click();
-  assert.match(await status.innerText(),/复盘已保存到服务器 · 核对于/,'读取时间与保存时间分开');
+  assert.match(await status.innerText(),/复盘已保存到服务器，核对于/,'读取时间与保存时间分开');
   await page.locator('.review-week-step[data-scope=weekly]').click();await ready();
   assert.equal(new URL(page.url()).searchParams.get('date'),day,'周视图保留日期锚点');
   assert.equal(await page.locator('#review-selected-label').innerText(),'2026/10/12 — 2026/10/18','周范围为只读文字');
