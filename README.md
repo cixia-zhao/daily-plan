@@ -89,7 +89,8 @@ TMP_DB=$(mktemp -d) && APP_RUNTIME=development DATABASE_PATH="$TMP_DB/test.db" D
 
 | 服务端环境变量 | 用途 |
 | --- | --- |
-| `DAILY_PLAN_NOTIFICATION_CHANNEL` | 默认 `auto`，优先使用配置完整的企业微信，其次使用已有 ntfy。也可选择 `wecom` 或 `ntfy`。 |
+| `DAILY_PLAN_NOTIFICATION_CHANNEL` | 默认 `auto`，优先使用配置完整的企业微信，其次使用已有 ntfy。也可显式选择 wecom、ntfy 或 pushplus。 |
+| `DAILY_PLAN_PUSHPLUS_TOKEN` | PushPlus 本人令牌，需配置 HTTPS 的 DAILY_PLAN_PUBLIC_URL。微信通道仅发送提醒类型与执行页链接。接口受理后仍需在微信确认送达。 |
 | `DAILY_PLAN_WECOM_CORP_ID`、`DAILY_PLAN_WECOM_CORP_SECRET` | 企业 ID 与该自建应用的 Secret。 |
 | `DAILY_PLAN_WECOM_AGENT_ID`、`DAILY_PLAN_WECOM_TO_USER` | 自建应用数字 AgentID 与接收成员 UserID。 |
 | `DAILY_PLAN_WECOM_PUBLIC_URL` | 消息链接的 HTTPS 网站基址。省略时沿用 `DAILY_PLAN_PUBLIC_URL`。 |

@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from ..database import connect
 from .clock import utc_iso as iso
 from .clock import utc_now
-from .notification_channels import WeComSender, reminder_message
+from .notification_channels import PushPlusSender, WeComSender, reminder_message
 from .timer_guard import deadline_for
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,8 @@ class NtfySender:
 
 def configured_sender():
     channel = os.getenv("DAILY_PLAN_NOTIFICATION_CHANNEL", "auto").strip().lower()
+    if channel == "pushplus":
+        return PushPlusSender.from_environment()
     if channel == "wecom":
         return WeComSender.from_environment()
     if channel == "ntfy":

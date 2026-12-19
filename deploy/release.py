@@ -97,7 +97,7 @@ def verify_http(release):
         assert isinstance(settings.get('category_catalog'),dict) and 'math' in settings['category_catalog']
         notifications=client.get('/api/notifications/status').json()
         assert notifications['configured'] and not notifications['preview']
-        assert notifications['channel'] in ('ntfy','wecom')
+        assert notifications['channel'] in ('ntfy','wecom','pushplus')
         timer_checks=client.get('/api/timer-checks')
         assert timer_checks.status_code==200 and timer_checks.headers['cache-control']=='no-store'
         assert isinstance(timer_checks.json()['items'],list)
@@ -189,7 +189,7 @@ def stage(args,release):
         for key in ('DEEPSEEK_API_KEY','DAILY_PLAN_NTFY_URL','DAILY_PLAN_NTFY_TOPIC','DAILY_PLAN_NTFY_TOKEN'):
             test_env.pop(key,None)
         for key in tuple(test_env):
-            if key.startswith('DAILY_PLAN_WECOM_'):
+            if key.startswith(('DAILY_PLAN_WECOM_', 'DAILY_PLAN_PUSHPLUS_')):
                 test_env.pop(key,None)
         result=subprocess.run([str(release/'.venv/bin/python'),'-m','pytest','-o','addopts=','-q','--tb=short'],cwd=release,capture_output=True,text=True,env=test_env)
     print(result.stdout.strip(),flush=True)

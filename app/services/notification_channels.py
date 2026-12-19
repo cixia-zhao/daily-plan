@@ -97,3 +97,50 @@ class WeComSender:
             result = self._request("message/send", {"access_token": self._access_token(rejected=token)}, payload)
         if result.get("errcode") != 0 or result.get("invaliduser") or result.get("unlicenseduser"):
             raise RuntimeError("企业微信未确认收件")
+
+
+class PushPlusSender:
+    channel = "pushplus"
+
+    def __init__(self, token: str, public_url: str):
+        self._token = token
+        self._link = html.escape(public_url.rstrip("/") + "/execute", quote=True)
+        self._opener = build_opener(ProxyHandler({}), _NoRedirects())
+
+    @classmethod
+    def from_environment(cls):
+        token = os.getenv("DAILY_PLAN_PUSHPLUS_TOKEN", "").strip()
+        base = os.getenv("DAILY_PLAN_PUBLIC_URL", "").strip()
+        try:
+            url = urlsplit(base)
+            if (not token or url.scheme != "https" or not url.hostname or url.username is not None
+                    or url.query or url.fragment):
+                return None
+        except ValueError:
+            return None
+        return cls(token, base)
+
+    def send(self, title: str):
+        payload = {
+            "token": self._token, "channel": "wechat", "template": "html",
+            "title": title, "content": f'<p>{html.escape(title)}</p><a href="{self._link}">打开今日航线</a>',
+        }
+        request = Request("https://www.pushplus.plus/send", data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+        try:
+            with self._opener.open(request, timeout=5) as response:
+                result = json.loads(response.read(32768))
+        except (OSError, ValueError):
+            raise RuntimeError("PushPlus 请求未确认") from None
+        if not isinstance(result, dict):
+            raise RuntimeError("PushPlus 响应无效")
+        code = result.get("code")
+        if code != 200 or not result.get("data"):
+            if code == 905:
+                raise RuntimeError("PushPlus 要求先完成实名认证")
+            raise RuntimeError("PushPlus 未确认受理，请检查令牌及发送额度")
+
+    def __call__(self, reminder):
+        # Only the fixed reminder type leaves the server, never activity names or records.
+        title = "学习计时已满 4 小时，请核对" if reminder.get("kind") == "four_hours" else "休息或生活计时已到，请核对"
+        self.send(title)
