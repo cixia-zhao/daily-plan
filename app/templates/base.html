@@ -21,7 +21,7 @@
   {% set nav_items = [('today', '/', '计划', 'nav-plan'), ('execute', '/execute', '执行', 'nav-execute'), ('review', '/review', '复盘', 'nav-review'), ('more', '/more', '更多', 'nav-more')] %}
   {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
   {% if request.app.state.ui_preview | default(false) %}
-  <div class="preview-banner" role="status">UI 预览 · 独立测试数据 · 不影响正式网站</div>
+  <div class="preview-banner" role="status">UI 预览　独立测试数据　不影响正式网站</div>
   {% endif %}
   <header class="site-header">
     <a class="brand" href="/"><span class="brand-mark">✓</span><span>今日航线</span></a>

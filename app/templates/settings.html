@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}设置 · 今日航线{% endblock %}
+{% block title %}设置　今日航线{% endblock %}
 {% block page %}settings{% endblock %}
 {% block content %}
 {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
@@ -34,7 +34,7 @@
     <details class="settings-group">
       <summary>复盘导航</summary>
       <div class="details-content">
-        <label>周复盘的位置<select name="weekly_review_mode"><option value="separate">独立周复盘 · 八个标签</option><option value="replace_day">替代某一天 · 七个标签</option></select></label>
+        <label>周复盘的位置<select name="weekly_review_mode"><option value="separate">独立周复盘　八个标签</option><option value="replace_day">替代某一天　七个标签</option></select></label>
         <label id="weekly-review-day-field" hidden>用哪一天的位置显示周复盘<select name="weekly_review_day"><option value="0">星期一</option><option value="1">星期二</option><option value="2">星期三</option><option value="3">星期四</option><option value="4">星期五</option><option value="5">星期六</option><option value="6">星期天</option></select></label>
         <p class="muted">替代日已保存的学习记录继续计入整周，也可通过次要入口查看该天日复盘。</p>
       </div>

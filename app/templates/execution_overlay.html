@@ -74,7 +74,7 @@
     <div class="segment-dialog-heading"><h2 id="auto-stop-title">自动停止</h2><button id="auto-stop-close" type="button" class="ui-icon-button ui-icon-button-close" aria-label="关闭自动停止设置" title="关闭自动停止设置"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#close"></use></svg></button></div>
     <p class="muted">只设置本次计时。提前停止，仍保存实际时长。</p>
     <div class="auto-stop-presets" role="group" aria-label="再计时多少分钟">{% for minutes in [25,45,60] %}<button type="button" data-auto-minutes="{{ minutes }}">{{ minutes }} 分钟</button>{% endfor %}</div>
-    <div class="auto-stop-custom"><label>再计时 · 分钟<input id="auto-stop-minutes" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="分钟"></label></div>
+    <div class="auto-stop-custom"><label>再计时（分钟）<input id="auto-stop-minutes" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="分钟"></label></div>
     <label>停止日期与时刻<input id="auto-stop-time" type="datetime-local" step="1" required></label>
     <p id="auto-stop-preview" class="muted" aria-live="polite">请选择停止时间。</p>
     <p id="auto-stop-error" class="form-error" role="alert" hidden></p>

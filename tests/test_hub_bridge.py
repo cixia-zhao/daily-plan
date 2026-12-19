@@ -93,7 +93,7 @@ def test_schedule_uses_bounded_get_and_degrades_without_writes(client, monkeypat
     assert results["items"][0]["task_id"] is None
     assert captured == [("GET", f"http://hub.test/api/daily-schedule?date={DAY}", b"")]
     reply["items"][0]["scheduled_date"] = TOMORROW
-    assert body(client.get("/api/hub/schedule")) == {"date": DAY, "items": []}
+    assert body(client.get("/api/hub/schedule")) == {"date": DAY, "items": [], "unavailable": True}
     monkeypatch.setenv("PLAN_HUB_API_URL", "")
     assert body(client.get("/api/hub/schedule"))["items"] == []
     assert len(captured) == 2
@@ -192,3 +192,23 @@ def test_import_reopens_submitted_plan_and_delayed_retry_does_not_undo_reset(cli
     body(client.post(f"/api/daily-data/{DAY}/reset-snapshots/{reset['reset_snapshot']['id']}/restore"))
     tasks = body(client.get(EXECUTION))["tasks"]
     assert {task["hub_item_id"] for task in tasks if task["source"] == "hub"} == {1, 2}
+
+
+def test_context_and_stale_draft_guard(client):
+    context = "/api/hub/context?hub_item_id=1"
+    initial = body(client.get(context))
+    assert initial["plan_status"] == "new"
+    body(client.post("/api/daily-plans/draft", json={
+        "date": DAY, "energy": "normal", "day_type": "normal", "target_minutes": {"math": 35},
+    }), 201)
+    draft = body(client.get(context))
+    assert draft["plan_status"] == "draft"
+    before = dump(client)
+    request = payload(hub_item()) | {"expected_status": "new"}
+    assert client.post(IMPORT, json=request).status_code == 409
+    assert dump(client) == before
+    request["expected_status"] = "draft"
+    result = body(client.post(IMPORT, json=request))
+    assert result["hub_remaining"] == draft["remaining"] - 1
+    assert body(client.get(context))["current_goal"] == hub_item()["goal"]
+    assert body(client.post(IMPORT, json=request))["hub_remaining"] == result["hub_remaining"]

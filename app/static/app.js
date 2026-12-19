@@ -225,7 +225,7 @@ async function refreshResetRecovery(dateValue, onRestored) {
     if (sequence !== recoverySequence || !snapshots.length) return;
     const snapshot = snapshots[0];
     button.hidden = false;
-    button.title = `${dateValue} · 重置于 ${snapshot.created_at.replace('T', ' ')}`;
+    button.title = `${dateValue}　重置于 ${snapshot.created_at.replace('T', ' ')}`;
     button.onclick = async () => {
       const { tasks, segments, durations, reviews, vocabulary_counts = 0 } = snapshot.counts;
       if (!await confirmAction(

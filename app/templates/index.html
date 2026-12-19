@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}计划 · 今日航线{% endblock %}
+{% block title %}计划　今日航线{% endblock %}
 {% block page %}today{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="/static/today.css?v={{ static_version('today.css') }}">
@@ -64,7 +64,7 @@
 
 <div id="today-review-stage" class="hidden">
 <section id="plan-section" class="today-plan-shell">
-  <div id="degraded-notice" class="notice hidden">AI 暂时没有成功响应，当前使用稳定的本地规则版。</div>
+  <div id="degraded-notice" class="notice hidden">AI 暂不可用，已按本地规则生成。</div>
 
   <aside class="plan-overview" aria-label="目标概览">
     <div><span class="overview-label">目标合计</span><strong id="plan-total-display">0 <small>分钟</small></strong></div>
@@ -105,10 +105,11 @@
   </div>
 </section>
 </div>
+<button id="hub-retry" type="button" class="ghost-button" hidden>周安排暂时无法读取，点击重试</button>
 <details id="hub-schedule" class="hub-schedule" hidden>
-  <summary><span>今日 Hub 排程</span><span id="hub-schedule-count" class="muted"></span></summary>
+  <summary><span>来自周编排</span><span id="hub-schedule-count" class="muted"></span></summary>
   <ul id="hub-schedule-list"></ul>
-  <button id="hub-import-all" class="ghost-button" type="button" hidden>全部引入今日清单</button>
+  <button id="hub-import-all" class="ghost-button" type="button" hidden>全部加入</button>
 </details>
 {% endblock %}
 {% block overlays %}{% include "hub_bridge_dialog.html" %}{% endblock %}

@@ -17,7 +17,7 @@
   --shadow-modal: 0 18px 54px rgba(38, 31, 22, 0.16), 0 2px 8px rgba(38, 31, 22, 0.06);
   --radius: 14px;
   --content: 1080px;
-  --font-serif: Georgia, "Noto Serif CJK SC", "Songti SC", "STSong", serif;
+  --font-serif: "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, serif;
   --font-sans: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   font-family: var(--font-sans);
   color: var(--ink);
@@ -355,8 +355,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .execution-task-section { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; }
 .execution-section-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; border: 0; background: transparent; padding: 12px; text-align: left; }
 .execution-section-toggle small { color: var(--muted); }
-.execution-section-toggle small::after { content: ' · 展开'; }
-.execution-section-toggle[aria-expanded=true] small::after { content: ' · 收起'; }
+.execution-section-toggle small::after { content: '　展开'; }
+.execution-section-toggle[aria-expanded=true] small::after { content: '　收起'; }
 .execution-task-section-body { padding: 0 10px 10px; }
 .execute-route-project-footer { margin-top: 12px; padding: 4px 0 16px; }
 .execute-route-project-trigger {

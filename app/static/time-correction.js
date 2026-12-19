@@ -93,7 +93,7 @@ class TimeCorrectionDialog {
     return `<div class="time-correction-remove-preview"><span>${this.escape(name)}</span><span>−${item.minutes}分</span></div><p class="time-correction-remove-copy">移除这个快捷按钮？已记录的时间会保留。</p><div class="time-correction-remove-actions"><button type="button" class="ghost-button" data-correction-action="cancel-remove">取消</button><button type="button" class="primary" data-correction-action="confirm-remove">确认移除</button></div>`;
   }
   activitySelect() {
-    return `<label class="time-correction-select">${this.screen === 'add' ? '快捷键对应的活动' : '刚才做了什么'}<select data-correction-field="activity">${this.activities.map(a => `<option value="${this.escape(a.id)}" ${a.id === this.activity ? 'selected' : ''}>${this.escape(a.name)} · ${this.escape(({life:'生活',rest:'休息',distraction:'分心',external:'外部打断'})[a.time_category])}</option>`).join('')}</select></label>`;
+    return `<label class="time-correction-select">${this.screen === 'add' ? '快捷键对应的活动' : '刚才做了什么'}<select data-correction-field="activity">${this.activities.map(a => `<option value="${this.escape(a.id)}" ${a.id === this.activity ? 'selected' : ''}>${this.escape(a.name)}　${this.escape(({life:'生活',rest:'休息',distraction:'分心',external:'外部打断'})[a.time_category])}</option>`).join('')}</select></label>`;
   }
   detail() {
     const switching = this.mode === 'switch';
@@ -136,7 +136,7 @@ class TimeCorrectionDialog {
     this.manageControl.title = this.managing ? '完成编辑' : '编辑快捷键';
     this.manageControl.innerHTML = this.icon(this.managing ? 'check' : 'edit');
     this.back.hidden = this.screen === 'home' && !this.picker;
-    this.dialog.querySelector('#quick-correction-context').textContent = `${this.source.task_title} · ${this.isLearning ? '有效学习' : this.source.label_name || '其他活动'}`;
+    this.dialog.querySelector('#quick-correction-context').textContent = `${this.source.task_title}　${this.isLearning ? '有效学习' : this.source.label_name || '其他活动'}`;
     this.body.innerHTML = replacing ? this.pickerBody() : this.screen === 'home' ? this.home() : this.screen === 'add' ? this.add() : this.screen === 'remove' ? this.removeConfirmation() : this.detail();
     if (this.picker && !replacing) this.body.insertAdjacentHTML('beforeend', `<div class="time-correction-picker" role="group" aria-label="选择分钟"><div class="time-correction-picker-heading"><span>${this.picker === 'offset' ? '什么时候结束' : '选择分钟'}</span><button type="button" class="ui-icon-button" data-correction-action="close-picker" aria-label="收起分钟选择">${this.icon('close')}</button></div>${this.pickerBody()}</div>`);
     if (this.busy) this.body.querySelectorAll('button,input,select').forEach(control => { control.disabled = true; });

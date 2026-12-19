@@ -17,6 +17,10 @@
   font: 500 20px/1.3 var(--font-serif);
 }
 .hub-dialog-head button { min-width: 44px; min-height: 44px; }
+.hub-periods { grid-column: 1 / -1; font-size: 13px; overflow-wrap: anywhere; padding-bottom: 8px; }
+#hub-keep { min-height: 44px; overflow-wrap: anywhere; }
+#hub-retry { min-height: 44px; }
+.hub-bridge-dialog form > * { min-width: 0; overflow-wrap: anywhere; }
 .hub-dialog-item { overflow-wrap: anywhere; }
 .hub-dialog-item strong { font-size: 17px; }
 .hub-bridge-dialog p { margin: 4px 0 0; font-size: 14px; }

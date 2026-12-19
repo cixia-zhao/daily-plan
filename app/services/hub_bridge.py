@@ -63,6 +63,7 @@ class HubImport(BaseModel):
     request_id: UUID4
     date: date
     mode: Literal["add", "start"]
+    expected_status: str | None = None
     items: list[HubSelection] = Field(min_length=1, max_length=MAX_DAILY_TASKS)
 
 
@@ -74,13 +75,13 @@ def execution_link_item(query, today: str) -> dict | None:
     return item.model_dump(mode="json") if item.scheduled_date.isoformat() >= today else None
 
 
-def fetch_schedule(endpoint: str, day: str) -> list[ScheduledItem]:
+def fetch_schedule(endpoint: str, day: str) -> list[ScheduledItem] | None:
     if not endpoint:
         return []
     try:
         url = urlsplit(endpoint)
         if url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.fragment or url.query:
-            return []
+            return None
         deadline = time.monotonic() + HTTP_TIMEOUT
         content = bytearray()
         with httpx.Client(timeout=HTTP_TIMEOUT, trust_env=False, follow_redirects=False) as client:
@@ -88,19 +89,19 @@ def fetch_schedule(endpoint: str, day: str) -> list[ScheduledItem]:
                 response.raise_for_status()
                 for chunk in response.iter_bytes():
                     if time.monotonic() >= deadline or len(content) + len(chunk) > MAX_SCHEDULE_BYTES:
-                        return []
+                        return None
                     content.extend(chunk)
         schedule = HubSchedule.model_validate_json(content)
         if schedule.date.isoformat() == day and all(item.scheduled_date == schedule.date for item in schedule.items):
             return schedule.items
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
         pass
-    return []
+    return None
 
 
 def imported_tasks(connection, day: str) -> dict[int, dict]:
     rows = connection.execute(
-        """SELECT t.id, t.hub_item_id, t.category, (
+        """SELECT t.id, t.hub_item_id, t.category, t.completion_criteria, (
                COALESCE(t.actual_minutes, 0) > 0 OR EXISTS (
                    SELECT 1 FROM task_execution_segments WHERE task_id=t.id
                ) OR EXISTS (
@@ -128,6 +129,7 @@ def item_states(connection, day: str, ids: list[int]) -> dict:
             "task_id": task["id"] if task else None,
             "category": category if category != HUB_INDEPENDENT_CATEGORY and (locked or category in main_categories) else None,
             "category_locked": locked,
+            "current_goal": task["completion_criteria"] if task else None,
         }
     return states
 
@@ -137,6 +139,15 @@ def running_hub_context(connection) -> dict | None:
     if active and serialize_execution_segment_row(active)["ended_at"] is None:
         return {key: active[key] for key in ("task_id", "task_title", "segment_kind")}
     return None
+
+
+def plan_context(connection, day: str) -> dict:
+    plan = get_plan_row(connection, day)
+    if plan:
+        count = connection.execute("SELECT COUNT(*) FROM tasks WHERE plan_id=?", (plan["id"],)).fetchone()[0]
+    else:
+        count = len(configure_main_projects([], get_settings(connection)))
+    return {"plan_status": plan["status"] if plan else "new", "remaining": max(0, MAX_DAILY_TASKS - count)}
 
 
 def _ensure_plan(connection, day: str, settings: dict):
@@ -163,7 +174,7 @@ def import_items(connection, day: str, payload: HubImport) -> dict:
         raise HTTPException(422, "只可引入今天或未来的安排")
 
     request_id = str(payload.request_id)
-    signature = payload.model_dump_json(exclude={"request_id"})
+    signature = payload.model_dump_json(exclude={"request_id"} | ({"expected_status"} if payload.expected_status is None else set()))
     previous = connection.execute("SELECT request_json FROM hub_import_requests WHERE request_id=?", (request_id,)).fetchone()
     if previous:
         if previous["request_json"] != signature:
@@ -173,13 +184,15 @@ def import_items(connection, day: str, payload: HubImport) -> dict:
         return build_execution_payload(connection, day)
 
     settings = get_settings(connection)
+    if payload.expected_status and plan_context(connection, day)["plan_status"] != payload.expected_status:
+        raise HTTPException(409, "今日清单已变化，请刷新后重新确认")
     plan = _ensure_plan(connection, day, settings)
     existing = imported_tasks(connection, day)
     count, position = connection.execute(
         "SELECT COUNT(*), COALESCE(MAX(position), -1) FROM tasks WHERE plan_id=?", (plan["id"],),
     ).fetchone()
     if count + sum(item_id not in existing for item_id in items) > MAX_DAILY_TASKS:
-        raise HTTPException(422, f"当天最多 {MAX_DAILY_TASKS} 项活动，可分次选择要引入的事务")
+        raise HTTPException(422, f"当天最多 {MAX_DAILY_TASKS} 项活动，还可加入 {max(0, MAX_DAILY_TASKS - count)} 项")
 
     task_ids = []
     changed = False

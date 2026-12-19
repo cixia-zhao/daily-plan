@@ -48,4 +48,4 @@ def test_preview_uses_isolated_data_even_with_production_environment(tmp_path, m
     assert app.state.weekly_review_analyzer is None
     assert production.read_bytes() == b"do not touch"
     with TestClient(app) as client:
-        assert "UI 预览 · 独立测试数据" in client.get("/").text
+        assert "UI 预览　独立测试数据" in client.get("/").text

@@ -34,7 +34,7 @@ const link = item => base + '/execute?' + new URLSearchParams({ source: 'preview
     const dialog = page.getByRole('dialog', { name: '准备执行', exact: true });
     await page.goto(link(first));
     await dialog.waitFor();
-    assert(await dialog.getByText('提前至今日执行', { exact: true }).isVisible());
+    assert(await dialog.getByText('今天执行，原安排保留', { exact: true }).isVisible());
     assert(await dialog.getByText(first.goal, { exact: true }).isVisible());
     assert.equal((await api('daily-execution/' + day)).plan, null);
     const select = dialog.getByLabel('归属科目');
@@ -62,8 +62,15 @@ const link = item => base + '/execute?' + new URLSearchParams({ source: 'preview
     assert(await dialog.getByText('开始后将切换当前计时').isHidden());
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
 
+    await page.goto(link({ ...first, goal: '另一个时段目标', slot: 3, hub_block_id: 59 }));
+    await dialog.waitFor();
+    assert(await dialog.getByRole('checkbox').isChecked());
+    await dialog.getByText('仅更新清单', { exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal((await api('hub/context?hub_item_id=41')).current_goal, first.goal);
+
     await page.goto(link(second));
-    await dialog.getByText('开始后将切换当前计时', { exact: true }).waitFor();
+    await dialog.getByText('开始后将从「' + first.title + '」切换到「' + second.title + '」', { exact: true }).waitFor();
     await dialog.getByRole('button', { name: '仅加入今日清单', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     await page.locator('.hub-execution-section h3').getByText(second.title, { exact: true }).waitFor();
@@ -71,28 +78,35 @@ const link = item => base + '/execute?' + new URLSearchParams({ source: 'preview
     assert.equal(state.active_segment.id, active.id);
 
     const schedule = [second, third, { ...third, hub_block_id: 54, slot: 3 }].map(item => ({
-      ...item, slot_label: item.slot === 2 ? '3–4' : '5–6', done: false, category: null, category_locked: false,
+      ...item, slot_label: item.slot === 2 ? '3–4' : '5–6', done: item.hub_block_id === 53, category: null, category_locked: false,
       task_id: state.tasks.find(task => task.hub_item_id === item.hub_item_id)?.id || null,
     }));
-    await page.route('**/api/hub/schedule', route => route.fulfill({ json: { date: day, items: schedule } }));
+    let offline = true;
+    await page.route('**/api/hub/schedule', route => route.fulfill({ json: offline
+      ? { date: day, items: [], unavailable: true }
+      : { date: day, items: schedule, plan_status: 'approved', remaining: 2 } }));
     await page.setViewportSize({ width: 1100, height: 880 });
     await page.goto(base + '/');
+    await page.locator('#hub-retry').waitFor();
+    offline = false;
+    await page.locator('#hub-retry').click();
     const schedulePanel = page.locator('#hub-schedule');
     await schedulePanel.locator('summary').click();
     assert.equal(await schedulePanel.getByText('已加入', { exact: true }).count(), 1);
-    assert.equal(await schedulePanel.getByText(third.title, { exact: true }).count(), 2);
+    assert.equal(await schedulePanel.getByText(third.title, { exact: true }).count(), 1);
     const importedEvent = page.waitForResponse(response => response.url().endsWith('/api/hub/import'));
-    await schedulePanel.getByRole('button', { name: '全部引入今日清单' }).click();
+    await schedulePanel.getByRole('button', { name: '全部加入（1 项）' }).click();
     assert((await importedEvent).ok());
-    await page.waitForFunction(() => document.querySelectorAll('#hub-schedule .hub-added').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('#hub-schedule .hub-added').length === 2);
     assert.equal((await api('daily-execution/' + day)).tasks.filter(task => task.hub_item_id === third.hub_item_id).length, 1);
     assert.equal((await api('daily-execution/' + day)).active_segment.id, active.id);
+    assert.equal((await api('daily-execution/' + day)).tasks.find(task => task.hub_item_id === third.hub_item_id).hub_slot, 3);
     assert.deepEqual(errors, []);
     console.log('PASS: 移动确认卡、Esc 清理链接、动态科目、即时开始、仅加入保留计时、今天排程一键去重引入');
 
     const liveHub = process.env.DAILY_PLAN_TEST_HUB_PREVIEW;
     if (liveHub) {
-      assert.equal(liveHub, 'http://127.0.0.1:18766');
+      assert.match(liveHub, /^http:\/\/127\.0\.0\.1:\d+$/);
       const response = await page.request.get(liveHub + '/api/daily-schedule?date=' + day);
       assert(response.ok());
       const item = (await response.json()).items.find(entry => entry.title === '联动示例：整理复习提纲');
@@ -106,6 +120,15 @@ const link = item => base + '/execute?' + new URLSearchParams({ source: 'preview
       assert.equal(url.origin, 'http://127.0.0.1:8765');
       assert.equal(url.searchParams.get('hub_block_id'), String(item.hub_block_id));
       assert.equal(url.searchParams.get('scheduled_date'), day);
+      await page.getByRole('button', { name: '调整安排', exact: true }).click();
+      const input = page.getByLabel('本时段目标');
+      await input.fill('尚未保存');
+      await page.keyboard.press('Escape');
+      await page.getByText('继续编辑', { exact: true }).click();
+      assert.equal(await input.inputValue(), '尚未保存');
+      await page.locator('.bottom-sheet .sheet-handle').click();
+      await page.getByText('放弃修改', { exact: true }).click();
+      await page.locator('.bottom-sheet').waitFor({state: 'hidden'});
       await page.unroute('**/api/hub/schedule');
       const schedule = await api('hub/schedule');
       assert(schedule.items.some(entry => entry.hub_block_id === item.hub_block_id));

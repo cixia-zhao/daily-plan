@@ -30,8 +30,14 @@ if (page === 'today') {
   let targetEditState = null;
   let targetEditBusy = false;
   let planLoadSequence = 0;
+  let savedDraft = null;
   const hubSchedule = window.PlanHubBridge?.schedule({
     selectedDate: () => dateInput.value,
+    canImport() {
+      if (currentPlan?.status !== 'draft' || JSON.stringify(taskPayload()) === savedDraft) return true;
+      toast('请先保存修改过的草稿，再加入周安排');
+      return false;
+    },
     saved(result) {
       planLoadSequence++;
       invalidateCalendarMonth(result.date);
@@ -43,7 +49,7 @@ if (page === 'today') {
     const date = dateInput.value;
     const [year, month, day] = date.split('-');
     const weekday = weekdayFormat.format(new Date(`${date}T12:00:00+08:00`));
-    $('#plan-date-caption').textContent = `${year} · ${weekday}`;
+    $('#plan-date-caption').textContent = `${year}　${weekday}`;
     $('#plan-date-label').textContent = `${Number(month)}月${Number(day)}日`;
     dateButton.setAttribute('aria-label', `选择日期，当前 ${formatDateLabel(date)}`);
     const moveFocus = date === todayIso() && document.activeElement === todayButton;
@@ -155,7 +161,7 @@ if (page === 'today') {
         <div class="carryover" data-id="${Number(item.id)}">
           <div>
             <strong>${esc(item.title)}</strong>
-            <small>${Number(item.estimated_minutes)} 分钟 · ${esc(categoryMeta(item.category).title)}</small>
+            <small>${Number(item.estimated_minutes)} 分钟　${esc(categoryMeta(item.category).title)}</small>
           </div>
           <div class="carryover-actions">
             <button type="button" class="ghost-button" data-action="reschedule">重排</button>
@@ -359,7 +365,7 @@ if (page === 'today') {
     } else if (isSub) {
       timeBlock = `<label class="actual-minutes-label">实际 <input class="actual-minutes-input" type="number" min="0" value="${task.actual_minutes || 0}"> 分钟</label>`;
     } else if (zeroMinuteMain) {
-      timeBlock = `<span>目标 0 分钟</span><span>实际 ${task.actual_minutes || 0} 分 · 可在执行台开始</span>`;
+      timeBlock = `<span>目标 0 分钟</span><span>实际 ${task.actual_minutes || 0} 分　可在执行台开始</span>`;
     } else {
       timeBlock = `<span>计划 ${task.estimated_minutes} 分钟</span><span class="actual-minutes-readonly">有效 ${task.actual_minutes || 0} 分</span>`;
     }
@@ -402,6 +408,7 @@ if (page === 'today') {
   }
 
   function renderPlan(plan) {
+    const fromServer = plan !== currentPlan;
     targetEditState = null;
     configureTargetForm(false);
     currentPlan = plan;
@@ -423,6 +430,7 @@ if (page === 'today') {
     renderRoute($('#main-route-list'), mainTasks, false);
     renderRoute($('#sub-route-list'), subTasks, true);
     bindTaskEvents();
+    if (fromServer) savedDraft = plan.status === 'draft' ? JSON.stringify(taskPayload()) : null;
     updateTimeSummary();
   }
 
@@ -942,6 +950,7 @@ if (page === 'today') {
       });
       invalidateCalendarMonth(dateInput.value);
       renderPlan(plan);
+      void hubSchedule?.load(dateInput.value);
       await loadCarryovers();
     } catch (error) {
       toast(error.message);
@@ -955,6 +964,7 @@ if (page === 'today') {
     try {
       renderPlan(await api(`/api/daily-plans/${dateInput.value}`, { method: 'PUT', body: JSON.stringify({ tasks: taskPayload() }) }));
       invalidateCalendarMonth(dateInput.value);
+      void hubSchedule?.load(dateInput.value);
       toast('草稿已保存');
     } catch (error) {
       toast(error.message);

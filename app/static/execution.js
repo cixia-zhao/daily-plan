@@ -849,18 +849,18 @@ if (page === 'execute' || $('#execution-overlay')) {
       : syncFailed
         ? '等待同步'
         : isPausedTask
-          ? (paused.segment_count > 1 ? `已暂停 · 本轮 ${paused.segment_count} 段` : '已暂停')
+          ? (paused.segment_count > 1 ? `已暂停　本轮 ${paused.segment_count} 段` : '已暂停')
           : !active
             ? '已停止'
             : active.included === false
               ? '当前段未计入有效'
               : advancing
-                ? (activeGroupCount > 1 ? `有效计时中 · 续接第 ${activeGroupCount} 段` : '有效计时中')
+                ? (activeGroupCount > 1 ? `有效计时中　续接第 ${activeGroupCount} 段` : '有效计时中')
                 : active.time_category === 'distraction' || (!active.time_category && active.segment_kind === 'counted_label')
-                  ? '分心中 · 进度保留'
+                  ? '分心中　进度保留'
                   : active.time_category === 'external'
-                    ? '外部打断中 · 进度保留'
-                    : '休息／事务中 · 进度保留';
+                    ? '外部打断中　进度保留'
+                    : '休息／事务中　进度保留';
     $('#execute-goal-remaining').textContent = !target
       ? ''
       : ratio < 1
@@ -955,7 +955,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     if (reminder) {
       const due = formatShanghaiClock(reminder.due_at);
       notice.textContent = reminder.status === 'pending'
-        ? `${notificationState?.preview ? '预览演示' : '到点提醒'} · ${due}；计时不会自动停止。`
+        ? `${notificationState?.preview ? '预览演示' : '到点提醒'}　${due}；计时不会自动停止。`
         : reminder.status === 'sent'
           ? '提醒已交给通知服务；计时继续，手机送达请实际核对。'
           : reminder.status === 'simulated'
@@ -1605,7 +1605,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const effectiveLabels = effectiveLabelsForTask(task.id);
     const selectedLabelId = selectedEffectiveLabelId(task.id);
     const selectedLabel = effectiveLabels.find(label => label.id === selectedLabelId);
-    const startLabelSuffix = selectedLabel ? ` · ${selectedLabel.name}` : '';
+    const startLabelSuffix = selectedLabel ? `　${selectedLabel.name}` : '';
     const expanded = Boolean(executionUiState.expandedTaskDetails[String(task.id)]);
     const picking = executionUiState.effectivePickerTaskId === task.id;
     const inlineLabelPicker = meta.supports_effective_labels === false ? '' : `
@@ -1634,7 +1634,7 @@ if (page === 'execute' || $('#execution-overlay')) {
           <span>计划 ${task.estimated_minutes} 分</span>
           <span>有效 ${task.actual_minutes || 0} 分</span>
           <span>总计 ${board ? formatMinutes(board.total_minutes, board.total_seconds) : '0 分'}</span>
-          ${meta.supports_word_count ? `<span class="word-count-summary">${executionState.vocabulary_counts ? `新学 ${executionState.vocabulary_counts.new_words} · 复习 ${executionState.vocabulary_counts.review_words}` : ''}</span>` : ''}
+          ${meta.supports_word_count ? `<span class="word-count-summary">${executionState.vocabulary_counts ? `新学 ${executionState.vocabulary_counts.new_words}　复习 ${executionState.vocabulary_counts.review_words}` : ''}</span>` : ''}
         </div>
         <div id="execution-details-${task.id}" class="execution-task-details" ${expanded ? '' : 'hidden'}>
           ${task.source === 'hub' && task.completion_criteria ? `<p class="hub-task-goal">${esc(task.completion_criteria)}</p>` : ''}
@@ -1968,7 +1968,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       sections.push(plannedMainTasks.map(task => executionTaskCardHtml(task)).join(''));
     }
     if (hubTasks.length) {
-      sections.push('<section class="execution-task-section hub-execution-section"><h2>Hub 安排</h2>'
+      sections.push('<section class="execution-task-section hub-execution-section"><h2>来自周编排</h2>'
         + hubTasks.map(task => executionTaskCardHtml(task)).join('') + '</section>');
     }
     if (zeroMinuteMainTasks.length) {
@@ -2321,7 +2321,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       button.disabled = wordCountsBusy || !executionState || executionState.date !== dateInput.value;
     });
     $$('.word-count-summary').forEach(node => {
-      node.textContent = counts ? `新学 ${counts.new_words} · 复习 ${counts.review_words}` : '';
+      node.textContent = counts ? `新学 ${counts.new_words}　复习 ${counts.review_words}` : '';
     });
     $('#word-count-delete').disabled = wordCountsBusy || !counts;
   }
@@ -2347,7 +2347,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const counts = executionState.vocabulary_counts;
     form.elements.namedItem('new_words').value = counts?.new_words ?? '';
     form.elements.namedItem('review_words').value = counts?.review_words ?? '';
-    $('#word-count-date').textContent = `${dateInput.value} · 当天累计`;
+    $('#word-count-date').textContent = `${dateInput.value}　当天累计`;
     $('#word-count-status').textContent = '留空按0，再次保存会更新当天词数。';
     resetWordCountDelete();
     renderWordCounts();

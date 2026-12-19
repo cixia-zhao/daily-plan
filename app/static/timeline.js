@@ -86,10 +86,10 @@ window.ExecutionTimeline = class {
     const info=this.focusGroupInfo().byId.get(s.id);
     const groupNote=info
       ?(info.total>1
-        ?` · 暂歇续接 ${info.index}/${info.total}${info.isCurrentPaused?' · 已暂停':''}`
-        :(info.isCurrentPaused||info.isPausedEnd?' · 已暂停':''))
+        ?`　暂歇续接 ${info.index}/${info.total}${info.isCurrentPaused?'　已暂停':''}`
+        :(info.isCurrentPaused||info.isPausedEnd?'　已暂停':''))
       :'';
-    return `${s.task_title} · ${timeCategoryNames[segmentTimeCategory(s)]}${s.label_name?`／${s.label_name}`:''}${groupNote}${s.is_estimated?' · 补记·估计':''}${s.stopped_automatically?' · 自动停止':''}${s.included===false?' · 不计入统计':''}`;
+    return `${s.task_title}　${timeCategoryNames[segmentTimeCategory(s)]}${s.label_name?`／${s.label_name}`:''}${groupNote}${s.is_estimated?'　补记（估计）':''}${s.stopped_automatically?'　自动停止':''}${s.included===false?'　不计入统计':''}`;
   }
   category(s) {
     return this.result.tasks.find(t=>t.id===s.task_id)?.category||'';
@@ -103,7 +103,7 @@ window.ExecutionTimeline = class {
   timing(s) {
     const startMs=this.parseTime(s.started_at),endMs=this.end(s);
     const cross=this.dayKey(startMs)!==this.dayKey(endMs);
-    return `${this.time(startMs,cross)}—${s.ended_at?this.time(s.ended_at,cross):'正在计时'} · ${PlanVisuals.duration((endMs-startMs)/1000)}`;
+    return `${this.time(startMs,cross)}—${s.ended_at?this.time(s.ended_at,cross):'正在计时'}　${PlanVisuals.duration((endMs-startMs)/1000)}`;
   }
   selectionHtml() {
     const s=this.result.segments.find(s=>s.id===this.selected);if(!s)return '';
@@ -113,7 +113,7 @@ window.ExecutionTimeline = class {
     if(!this.nearby)return '';
     const segments=this.result.segments.filter(s=>this.nearby.includes(s.id));
     const {byId}=this.focusGroupInfo();
-    return `<div class="chronology-nearby" aria-label="全部时间记录"><div class="chronology-nearby-heading"><span>全部时间记录 · ${segments.length} 段</span><div><button type="button" class="ghost-button chronology-add" id="add-segment">补一段时间</button><button type="button" class="ghost-button chronology-dismiss">${this.recordsNode?this.recordsReturnLabel||'← 返回计时':'收起'}</button></div></div>${segments.map((s,idx)=>{
+    return `<div class="chronology-nearby" aria-label="全部时间记录"><div class="chronology-nearby-heading"><span>全部时间记录　${segments.length} 段</span><div><button type="button" class="ghost-button chronology-add" id="add-segment">补一段时间</button><button type="button" class="ghost-button chronology-dismiss">${this.recordsNode?this.recordsReturnLabel||'← 返回计时':'收起'}</button></div></div>${segments.map((s,idx)=>{
       const info=byId.get(s.id);
       const grouped=Boolean(info&&info.total>1);
       const prevInfo=idx>0?byId.get(segments[idx-1].id):null;

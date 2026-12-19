@@ -55,7 +55,7 @@ body[data-page=execute] #execute-panel .execute-layout{display:block}
 .execution-controls-backdrop{position:fixed;inset:0;z-index:30;border:0;border-radius:0;background:#29231c40;padding:0;animation:surface-scrim 200ms ease both}
 @keyframes surface-scrim{from{opacity:0}to{opacity:1}}
 .execution-controls{display:flex;flex-direction:column;position:fixed;z-index:31;left:0;right:0;bottom:0;max-height:calc(100dvh - 64px);width:min(100%,640px);margin-inline:auto;border:1px solid var(--line);border-radius:22px 22px 0 0;background:var(--surface);box-shadow:0 -8px 36px #30271920;animation:sheet-up 300ms var(--surface-ease) both;overflow:hidden}
-.execution-sheet-handle{display:flex;align-items:center;justify-content:center;min-height:24px!important;height:24px;flex-shrink:0;width:100%;border:0;background:transparent;padding:0}
+.execution-sheet-handle{display:flex;align-items:center;justify-content:center;min-height:44px!important;height:44px;flex-shrink:0;width:100%;border:0;background:transparent;padding:0}
 .execution-sheet-handle>span{width:36px;height:4px;border-radius:4px;background:var(--line)}
 .execution-controls-heading{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:0;padding:0 20px;gap:12px;flex-shrink:0}
 .execution-controls-heading h2{margin:0;font-family:var(--font-serif,Georgia,serif);font-size:21px;font-weight:500;line-height:1.4;overflow-wrap:anywhere}

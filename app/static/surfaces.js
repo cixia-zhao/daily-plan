@@ -122,8 +122,8 @@ window.ExecutionSheetDrag = class {
     this.gesture=null;
     if(this.frame){cancelAnimationFrame(this.frame);this.frame=null;}
     if(Math.abs(g.dy)>4)this.suppressUntil=performance.now()+350;
-    const recent=performance.now()-g.lastTime<100?g.velocity:0;
-    const dismiss=!cancel&&g.dy>0&&(g.dy>Math.min(150,this.root.clientHeight*.26)||g.dy>28&&recent>.65);
+    const recent=performance.now()-g.lastTime<95?g.velocity:0;
+    const dismiss=!cancel&&g.dy>0&&(g.dy>Math.min(145,this.root.clientHeight*.27)||g.dy>32&&recent>.65);
     if(dismiss&&this.allowed()&&this.close())return;
     const duration=this.reduced.matches?0:380;
     this.root.style.transition=`transform ${duration}ms cubic-bezier(.22,.8,.25,1)`;
