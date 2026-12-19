@@ -45,3 +45,21 @@ def test_pushplus_failures_are_redacted(response):
     with pytest.raises(RuntimeError) as failure:
         sender({})
     assert "secret" not in str(failure.value)
+
+
+def test_pushplus_configuration_guides_stay_in_sync():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+
+    def section(path):
+        content = (root / path).read_text(encoding="utf-8")
+        return content.split("## PushPlus 微信通知\n", 1)[1].split("\n## ", 1)[0].strip()
+
+    summary = section("README.md")
+    assert summary == section("docs/pushplus.md")
+    example = (root / "deploy/daily-plan.env.example").read_text(encoding="utf-8")
+    for key in ("DAILY_PLAN_NOTIFICATION_CHANNEL", "DAILY_PLAN_PUSHPLUS_TOKEN", "DAILY_PLAN_PUBLIC_URL"):
+        assert key in summary
+        assert f"\n{key}=" in example
+    assert "\nDAILY_PLAN_PUSHPLUS_TOKEN=\n" in example

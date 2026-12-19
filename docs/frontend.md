@@ -15,9 +15,11 @@
 6. `app/static/network-recovery.js` + `app/static/pwa.js`（经 `pwa_controls.html` 加载）：断网横幅、退避重连只读探测、PWA 安装引导与 Service Worker 新版本受控切换。连接恢复后的被动同步保留未确认计时操作的错误提示，用户核对、关闭或重新操作后清除。
 
 ### 2. 页面按需模块（由各模板 `{% block page_scripts %}` 加载）
+- `timer-checks.js` 与 `timer-checks.css` 由 `base.html` 按页面启用，展示四小时与午夜待核对项，支持确认、修正或删除。
+- `hub-bridge.js` 与 `hub-bridge.css` 负责今天页的周安排入口和从 Hub 进入执行页的引入确认。
 - `today.js`（`/`）：晨间目标输入与常用/历史分钟悬浮候选、计划草稿编辑、主副航线槽位交换、纸面内联待审池（快捷重排今天/明天/本周日、拆小、放下）。
 - `execution.js`（`/execute`、`/review`、`/execute?date=...`）：
-  - 在 `/execute` 运行完整课程推进、目标周长进度动画、有效细分内联增删改、分心/休息提醒、自动停止与词数弹窗。
+  - 在 `/execute` 运行完整课程推进、目标周长进度动画、有效细分内联增删改、分心记录、休息与生活到点提醒、自动停止与词数弹窗。
   - 手机/平板的空闲悬浮入口仅显示计时图标，固定右下角；支持鼠标与触屏拖动、靠边停放及本机记住位置。拖动不展开面板、不写计时记录；缩放或旋转后按可见视口和安全区限位，键盘仍可正常打开。
   - 在 `/review` 与 `execution-history` 自动进入轻量 `recordsOnly` 模式，暴露 `window.DailyPlanRecords` 供按需打开时间轴编辑，**空闲时零后台轮询、零重复设置请求**。
 - `review.js`（`/review`）：自然周步骤条、日/周数据看板与收尾面板切换、`localStorage` 本机草稿防丢暂存、ChatGPT 提示词一键复制与留档保存。

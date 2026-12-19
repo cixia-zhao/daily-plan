@@ -29,7 +29,7 @@
 
 ### 1. 后端分层（`app/`）
 - **入口与中间件**：`app/main.py`（会话认证、私有页 `Cache-Control: no-store`、PWA 公开壳资源、按日期分流当日执行页与历史记录页）。
-- **门面与路由层**：`app/api.py` 仅作为向后兼容导出门面；HTTP 路由按职责拆分在 `app/routers/{plans,execution,reviews,settings}.py`，共享依赖与事务辅助在 `app/routers/deps.py`。
+- **门面与路由层**：`app/api.py` 仅作为向后兼容导出门面；HTTP 路由按职责拆分在 `app/routers/{plans,execution,reviews,settings,hub_bridge,timer_checks}.py`，共享依赖与事务辅助在 `app/routers/deps.py`。
 - **领域引擎与统一基础设施（`app/services/`）**：
   - `clock.py`：**全站唯一东八区（`Asia/Shanghai`）时间源**。严禁在业务代码中裸调 `date.today()` 或在模块导入期固化当天日期。
   - `catalog.py`：**全站唯一科目能力目录**（默认标题、默认事项类型、是否计入学习目标、是否支持背单词词数、子科目、常用分钟候选、色板索引与图标键）。严禁在路由或前端散落 `if category == 'math'` 等硬编码魔法分支。
@@ -69,9 +69,11 @@
 
 ## 四、Git 提交与生产发布规范
 
+**PushPlus 文档同步**　调整通知配置项、默认值、线上通道、提醒条件或外发内容时，同一提交同步更新 [README](README.md#pushplus-微信通知) 与 [独立文档](docs/pushplus.md#pushplus-微信通知) 的「PushPlus 微信通知」一节。新增或删除环境变量时同步维护 `deploy/daily-plan.env.example`，运行 `tests/test_pushplus.py` 验证。文档只记录令牌是否配置。
+
 1. **先预览、后推送**：日常需求与界面优化必须先在本地通过全套隔离测试并更新 `./preview-ui.sh --lan` 预览环境，**未经用户明确确认授权，不得执行 `git commit`、`git push` 或登录生产服务器部署**。
 2. **生产服务器信息**（仅获授权后执行）：
    - 主机：`aliyun`（`120.55.53.215`），普通运维用户 `codexdev`，服务 `daily-plan.service`
    - 目录：入口 `/opt/daily-plan/current`，版本库 `/opt/daily-plan/releases/<commit>`，生产库 `/var/lib/daily-plan/daily_plan.db`，备份 `/var/backups/daily-plan/`
-   - 标准四步发布：`deploy/release.py` 的 `stage` -> `precheck` -> `deploy` -> `verify`（**执行 `deploy` 与 `verify` 必须使用目标发布目录自身的 `.venv/bin/python`**，详见 `docs/releases/2026-11-15-goal-border.md`）。
+   - 标准四步发布：`deploy/release.py` 的 `stage` -> `precheck` -> `deploy` -> `verify`（**执行 `deploy` 与 `verify` 必须使用目标发布目录自身的 `.venv/bin/python`**，详见 `HANDOFF.md`）。
    - 严禁读取、打印或将 `/etc/daily-plan/daily-plan.env` 中的任何密钥写入仓库或日志。

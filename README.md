@@ -4,37 +4,15 @@
 
 ---
 
-## 核心闭环能力
+[使用指南](Tutor.md)　[微信通知](#pushplus-微信通知)　[开发与运维索引](docs/README.md)
+
+## 核心功能
 
 1. **今天（`/`）**：按自定主航线科目填写当日目标分钟（支持历史常用分钟快捷候选），一键生成规则或 AI 辅助草稿；支持主副航线互换、子科目切换，以及无原生弹窗的内联纸面待审池（重排、拆小、放下）。
-2. **执行（`/execute`）**：专注课程推进与秒级时间段记录。支持有效学习细分切换、分心与休息/生活活动归类、企业微信或 ntfy 到点提醒、计时卡圆角周长目标进度、预设自动停止、一键「修正时间」（支持划出刚才活动或补回已开始学习，可随时撤销）、英语背单词词数累计，以及历史日期只读回顾与时间段补记（`/execute?date=YYYY-MM-DD`）。
+2. **执行（`/execute`）**：专注课程推进与秒级时间段记录。支持有效学习细分切换、分心与休息/生活活动归类、PushPlus 微信提醒、计时核对、计时卡圆角周长目标进度、预设自动停止、一键「修正时间」（支持划出刚才活动或补回已开始学习，可随时撤销）、英语背单词词数累计，以及历史日期只读回顾与时间段补记（`/execute?date=YYYY-MM-DD`）。
 3. **复盘（`/review`）**：同页整合自然周进度条、日复盘与周复盘。自动核算学习有效率（`有效 ÷ (有效 + 分心)`，休息与生活单列不惩罚有效率）、前一日/上周同期对比图表；收尾表单本机防丢暂存，支持一键复制结构化事实与 ChatGPT 深聊并留档。
 4. **GPT 工作台（`/gpt-workbench`）与设置（`/settings`）**：管理单日/单周协作提示词模板（支持防抖自动保存与历史留档查阅）；自定义主航线项目（最多 11 项）、晨间偏好、执行与有效细分标签，随时一键导出完整 SQLite 数据库快照。
 5. **可安装 PWA**：支持桌面与手机主屏幕独立窗口安装、断网友好提示页与网络恢复自动重连探测，绝不在后台偷偷重放写入请求。
-
----
-
-## 目录结构
-
-```text
-daily-plan/
-├── app/
-│   ├── main.py                  # FastAPI 应用工厂、认证与缓存头中间件、页面与 PWA 路由
-│   ├── api.py                   # 兼容导出门面
-│   ├── auth.py                  # 单用户 Argon2 密码校验与签名 Cookie 会话
-│   ├── database.py              # SQLite 连接管理（busy_timeout）与幂等 Schema 演进
-│   ├── models.py                # 完整数据表与索引定义
-│   ├── schemas.py               # Pydantic 请求与响应契约
-│   ├── routers/                 # 按领域拆分的 API 路由（plans / execution / reviews / settings）
-│   ├── services/                # 核心领域服务（clock / catalog / prompts / execution_engine / review_engine 等）
-│   ├── templates/               # Jinja2 服务端模板
-│   └── static/                  # 原生 CSS 设计系统与按需拆分的页面 JS 模块、SVG 精灵图、PWA 资源
-├── deploy/                      # 阿里云 systemd/Nginx 配置、release.py 原子发布与数据零损迁移校验脚本
-├── tests/                       # Pytest 后端/契约测试 + Playwright 隔离多视口回归脚本（.cjs）
-├── docs/                        # 现役架构、接口、设计偏好、运维手册（历史归档位于 docs/archive/）
-├── preview-ui.sh                # 独立测试库 UI 预览启动脚本
-└── HANDOFF.md                   # 当前线上发布状态、回退方式与最新开发交接单
-```
 
 ---
 
@@ -61,7 +39,10 @@ for f in app/static/*.js app/static/pwa/*.js; do node --check "$f"; done
 node tests/network_recovery.cjs
 
 # 2. 全量 Python 单元与接口契约测试（强制使用临时库）
-TMP_DB=$(mktemp -d) && APP_RUNTIME=development DATABASE_PATH="$TMP_DB/test.db" DAILY_PLAN_BACKUP_DIR="$TMP_DB/backups" .venv-preview/bin/python -m pytest -q && rm -rf "$TMP_DB"
+TMP_DB=$(mktemp -d)
+env -u DEEPSEEK_API_KEY -u DAILY_PLAN_PUSHPLUS_TOKEN -u DAILY_PLAN_WECOM_CORP_SECRET -u DAILY_PLAN_NTFY_TOKEN \
+  APP_RUNTIME=development DAILY_PLAN_NOTIFICATION_CHANNEL=auto DATABASE_PATH="$TMP_DB/test.db" \
+  DAILY_PLAN_BACKUP_DIR="$TMP_DB/backups" .venv-preview/bin/python -m pytest -q
 
 # 3. 真实 Chromium 多视口隔离端到端测试
 .venv-preview/bin/python tests/run_isolated_browser.py tests/mobile_flows.cjs
@@ -83,22 +64,27 @@ TMP_DB=$(mktemp -d) && APP_RUNTIME=development DATABASE_PATH="$TMP_DB/test.db" D
 
 ---
 
-## 手机通知与计时核对
+## PushPlus 微信通知
 
-在企业微信管理后台创建自建应用，将接收成员加入应用可见范围，并按后台要求配置企业可信 IP。成员在个人微信绑定企业的「微信插件」后，可通过插件接收应用消息。
+今日航线通过 PushPlus 的微信公众号给令牌所属用户发提醒。关闭网页后，服务器仍会检查计时。消息只含固定提醒文案和「打开今日航线」链接，任务名、活动名和学习记录留在站内。
 
-| 服务端环境变量 | 用途 |
+| 服务端配置项 | 当前生产配置 | 作用 |
+| --- | --- | --- |
+| `DAILY_PLAN_NOTIFICATION_CHANNEL` | `pushplus` | 显式选择微信推送。默认值 `auto` 依次选择企业微信、ntfy，跳过 PushPlus。 |
+| `DAILY_PLAN_PUSHPLUS_TOKEN` | 已配置，值仅存服务器 | PushPlus 一对一推送令牌，决定收件人。 |
+| `DAILY_PLAN_PUBLIC_URL` | `https://120.55.53.215` | HTTPS 站点根地址，消息链接追加 `/execute`。 |
+
+| 情形 | 微信与计时行为 |
 | --- | --- |
-| `DAILY_PLAN_NOTIFICATION_CHANNEL` | 默认 `auto`，优先使用配置完整的企业微信，其次使用已有 ntfy。也可显式选择 wecom、ntfy 或 pushplus。 |
-| `DAILY_PLAN_PUSHPLUS_TOKEN` | PushPlus 本人令牌，需配置 HTTPS 的 DAILY_PLAN_PUBLIC_URL。微信通道仅发送提醒类型与执行页链接。接口受理后仍需在微信确认送达。 |
-| `DAILY_PLAN_WECOM_CORP_ID`、`DAILY_PLAN_WECOM_CORP_SECRET` | 企业 ID 与该自建应用的 Secret。 |
-| `DAILY_PLAN_WECOM_AGENT_ID`、`DAILY_PLAN_WECOM_TO_USER` | 自建应用数字 AgentID 与接收成员 UserID。 |
-| `DAILY_PLAN_WECOM_PUBLIC_URL` | 消息链接的 HTTPS 网站基址。省略时沿用 `DAILY_PLAN_PUBLIC_URL`。 |
+| 同一段有效学习连续满 4 小时 | 每段提醒一次，计时继续。暂停、分心、休息、生活活动、外部打断或切换到新学习段后重新计时。 |
+| 开始主动休息或生活活动 | 可填 `15～1440` 整数分钟，留空只记录。到点仍在进行才提醒一次，计时继续。 |
+| 提前停止、切换或预设停止到点 | 取消该段待发提醒。预设停止早于或等于 4 小时，不触发该段的学习提醒。 |
+| 北京时间跨过午夜 | 静默结束在前一天 23:59:59，下次进入今天、执行或复盘页时核对。 |
 
-配置保存在服务端环境文件，重启服务生效。休息、生活到点和满四小时共用所选通道。独立预览模拟提醒，手机收件以实际配置和送达为准。
+修改服务器环境文件后重启 `daily-plan.service`。登录后访问 `GET /api/notifications/status`，应看到 `configured=true`、`preview=false`、`channel="pushplus"`。独立预览只模拟提醒。接口受理和手机实际收到消息需分别验证。
 
-一段有效学习持续四小时且没有更早的预设停止时，会提示核对一次，计时继续。北京时间跨过午夜时，运行段停在当天最后一秒，界面显示 23:59，次日打开后再核对。更早的预设停止按原时刻生效。今天、执行和复盘都能确认保留、改到实际结束时间或删除误触记录。
+## 配置维护与发布
 
-## 生产部署与回退简述
+更改 PushPlus 配置或提醒规则时，同一提交同步更新本页和 [PushPlus 配置与排查](docs/pushplus.md) 的同名章节。独立文档还包含首次接入、令牌轮换、发送失败排查以及切回 ntfy 或企业微信的操作。
 
-正式环境运行于阿里云 Linux（`systemd` + `Nginx` + SQLite 单文件）。最新线上提交哈希、备份快照校验与原子回退步骤统一以 [HANDOFF.md](HANDOFF.md) 和 [docs/releases/2026-11-18-floating-control.md](docs/releases/2026-11-18-floating-control.md) 为准。
+正式版本、备份与回退步骤见 [交接与发布](HANDOFF.md)。服务器入口与证书续期见 [HTTPS 运维](docs/server-https-entry.md)。

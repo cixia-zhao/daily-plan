@@ -11,6 +11,10 @@
 | `app/routers/execution.py` | 当日执行状态读取、有效计时启动/切换、分心与休息活动切换、停止计时、自动停止设定、时间段增删改、一键时间修正与快捷按钮管理、背单词词数与墨墨分钟录入 |
 | `app/routers/reviews.py` | 单日复盘读写、周复盘导航与聚合看板、AI 周分析刷新、周最终稿与单日/单周 GPT 协作记录、按日重置快照与一键无损恢复 |
 | `app/routers/settings.py` | 健康检查、移动端通知状态探测、全局设置与科目目录读写、有效细分标签 CRUD、在线一致 SQLite 数据库备份导出 |
+| `app/routers/hub_bridge.py` | 获取 Hub 日程、解析来源、导入任务 |
+| `app/routers/timer_checks.py` | 查询待核对记录，确认、修正或删除 |
+| `app/services/timer_guard.py`、`auto_stop.py` | 连续有效学习门槛、自动停止、午夜结算 |
+| `app/services/reminders.py`、`notification_channels.py` | 提醒队列、发送器选择与 [微信通知配置](pushplus.md) |
 | `app/services/clock.py` | 统一 `Asia/Shanghai` 时区日期与 ISO 时间戳生成 |
 | `app/services/catalog.py` | 统一内置 10 科与自定义 `custom_*` 科目的能力元数据、默认标签与快捷修正内置项 |
 | `app/services/execution_engine.py` | 纯内存任务进度核算（保证 GET 100% 零写库）、写路径按需同步任务表、`±2 天` 安全窗口重叠检测、时间去向与学习有效率聚合 |
@@ -44,7 +48,7 @@
 - `GET /api/daily-execution/{plan_date}`：获取当日任务、运行段、时间轴片段、看板统计、词数与修正快捷键
 - `POST /api/daily-execution/{plan_date}/tasks`：在执行台临时追加当日活动
 - `POST /api/daily-execution/{plan_date}/tasks/start`：开始或切换有效学习计时
-- `POST /api/daily-execution/{plan_date}/labels/start`：切到分心、休息、生活或外部打断标签（支持 `reminder_minutes`）
+- `POST /api/daily-execution/{plan_date}/labels/start`：切到分心、休息、生活或外部打断标签（仅休息和生活允许填写 `reminder_minutes`）
 - `POST /api/daily-execution/{plan_date}/stop`：停止当前运行段
 - `PUT /api/daily-execution/{plan_date}/auto-stop`：设置或取消当前运行段的自动停止时刻
 - `POST|PUT|DELETE /api/daily-execution/{plan_date}/segments[/{segment_id}]`：补记、编辑（带乐观锁 `expected_state`）或删除/撤销时间段
@@ -62,3 +66,10 @@
 - `GET /api/settings` / `PUT /api/settings`：读取或保存全局设置（响应内含 `category_catalog`）
 - `POST|PATCH|DELETE /api/settings/effective-labels/{category}[/{label_id}]`：执行台内联管理科目有效细分标签
 - `GET /api/system/health` / `GET /api/system/backup-export`：系统健康检查与在线导出 SQLite 备份文件
+
+### 4. 提醒、核对与 Hub
+
+- `GET /api/notifications/status` 返回 `configured`、`preview`、`channel` 和 `message`，用于检查当前通道。
+- `GET /api/timer-checks` 列出待核对项。`POST /api/timer-checks/{segment_id}` 处理指定记录。
+- `POST /api/daily-execution/{plan_date}/pause` 与 `POST /api/daily-execution/{plan_date}/resume` 用于暂停和恢复。恢复时新建学习段。
+- `GET /api/hub/schedule` 与 `GET /api/hub/context` 只读查询，`POST /api/hub/import` 写入今日航线。

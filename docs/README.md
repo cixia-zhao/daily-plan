@@ -1,14 +1,11 @@
-# 文档索引（docs/）
+# 今日航线文档
 
-本目录仅保留与当前架构、设计偏好和线上运维直接相关的现役文档，确保阅读上下文轻量准确。
+| 我要做什么 | 从这里开始 |
+| --- | --- |
+| 使用计划、执行和复盘 | [使用指南](../Tutor.md) |
+| 本机启动、预览、运行测试 | [项目首页](../README.md) |
+| 设置微信提醒、检查发送结果或切换通道 | [PushPlus 配置与排查](pushplus.md) |
+| 开发和验收 | [开发约定](../AGENTS.md)、[设计规范](../DESIGN.md)、[前端模块](frontend.md)、[后端接口](backend-api.md) |
+| 发布、回退、排查 HTTPS | [交接与发布](../HANDOFF.md)、[服务器入口与证书](server-https-entry.md) |
 
-## 现役核心文档
-- **根目录总入口**：[AGENTS.md](../AGENTS.md)（开发红线与架构守则）、[HANDOFF.md](../HANDOFF.md)（线上版本与交接单）、[README.md](../README.md)（快速上手与目录结构）、[DESIGN.md](../DESIGN.md)（暖沙纸书刊设计规范）、[Tutor.md](../Tutor.md)（日常使用手册）。
-- **后端架构与接口契约**：[backend-api.md](backend-api.md)
-- **前端模块与样式契约**：[frontend.md](frontend.md)
-- **个人网页设计偏好**：[personal-web-design-preferences.md](personal-web-design-preferences.md)
-- **运维与手机通知配置**：[server-https-entry.md](server-https-entry.md)、[android-reminders.md](android-reminders.md)
-- **近期生产发布单**：[releases/2026-11-18-floating-control.md](releases/2026-11-18-floating-control.md)、[releases/2026-11-18-full-stack-refactor.md](releases/2026-11-18-full-stack-refactor.md)、[releases/2026-11-15-goal-border.md](releases/2026-11-15-goal-border.md)
-
-## 冷归档说明（`docs/archive/`）
-- 历史单次调研、十月份旧发布单、过程截图与早期废弃 Windows/Termux 脚本已统一移入 [archive/](archive/README.md)。**日常开发与 AI 代理严禁默认扫描 `docs/archive/`**。
+历史发布单通过 Git 历史查阅。冷归档按 [开发约定](../AGENTS.md) 仅在明确指定时查阅。
