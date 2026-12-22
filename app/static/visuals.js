@@ -51,10 +51,10 @@ window.PlanVisuals = (() => {
   function summary(node, data) {
     if (!node || !data) return;
     const entries=Object.entries(data.categories).filter(([,seconds])=>seconds>0);
-    node.innerHTML=`<div class="time-summary-heading"><h2>时间分布</h2><span>合计 ${duration(data.recorded_seconds)}</span></div>
+    node.innerHTML=`<div class="time-summary-heading"><h2>时间分布${Light.info('仅统计已记录的时间，空档不推断为休息。学习有效率 = 有效学习 ÷（有效学习 + 分心）。')}</h2><span>合计 ${duration(data.recorded_seconds)}</span></div>
       ${entries.length?`<div class="composition-strip" aria-hidden="true">${entries.map(([category,seconds])=>`<span class="time-texture ${category}" style="flex:${seconds}"></span>`).join('')}</div>`:'<p class="muted">还没有时间记录</p>'}
       <dl class="composition-labels">${entries.map(([category,seconds])=>`<div><dt><i class="time-texture ${category}" aria-hidden="true"></i>${esc(timeCategoryNames[category]||category)}</dt><dd>${duration(seconds)}</dd><small>${(seconds/Math.max(1,data.recorded_seconds)*100).toFixed(1).replace(/\.0$/,'')}%</small></div>`).join('')}</dl>
-      <p class="chart-footnote">仅统计已记录的时间，空档不推断为休息。<br>学习有效率 = 有效学习 ÷（有效学习 + 分心）</p>`;
+`;
   }
   function projects(node, items, {previous=true, currentHas=true, prefix='比前一天', previousLabel='前一天', details=''}={}) {
     const visible=items.filter(item=>item.current_seconds>0||item.previous_seconds>0);
@@ -80,6 +80,8 @@ window.PlanVisuals = (() => {
       ['分心',dailyMinutes(has?categories.distraction:null),change(comparison.distraction_difference_seconds,'')],
       ['学习有效率',result.time_summary.effective_ratio===null?'—':`${(result.time_summary.effective_ratio*100).toFixed(1).replace(/\.0$/,'')}%`,change(comparison.efficiency_difference_points,'','points')],
     ].map(([name,value,delta])=>`<article><span>${name}</span><strong>${value}</strong><small>${delta}</small></article>`).join('');
+    $('#daily-comparison-caption').hidden=!comparison.previous_has_execution;
+    $$('#daily-visual-metrics small').forEach(el=>el.hidden=!comparison.previous_has_execution);
     $('#daily-comparison-caption').textContent=!comparison.previous_has_execution
       ? '前一天没有执行记录'
       : comparison.in_progress ? '今天截至目前，与昨天全天对比' : `与 ${comparison.previous_date?.slice(5).replace('-','/') || '前一天'} 对比`;
@@ -113,7 +115,7 @@ window.PlanVisuals = (() => {
     node.innerHTML=`<div class="weekly-chart-legend"><span><i class="legend-current"></i>本周主航线有效</span><span><i class="legend-previous"></i>上周对应日</span><span>分钟</span></div>
       <div class="weekly-plot-scroll"><div class="weekly-plot"><svg viewBox="0 0 ${width} 216" role="img" aria-label="${mode==='line'?'每日有效时间趋势':'每日有效时间柱形'}，可通过下方日期查看数值">${axes}${mode==='line'?line(prior,true)+line(values,false):bars}</svg>
       <div class="weekly-plot-targets">${result.days.map((day,index)=>`<button type="button" class="weekly-day-bar" data-date="${day.date}" ${day.date>todayIso()?'disabled':''} aria-label="${day.date}，有效${values[index]===null?'无记录':duration(values[index])}，上周${prior[index]==null?'无记录':duration(prior[index])}"><span class="weekly-bar-value">${day.date>todayIso()?'未到':values[index]===null?'无记录':duration(values[index])}</span><span class="weekly-hit-area" aria-hidden="true"></span><strong>周${'一二三四五六日'[index]}</strong><small>${day.date.slice(5).replace('-','/')}</small>${day.date===todayIso()?'<em>进行中</em>':''}</button>`).join('')}</div></div></div>
-      <p class="chart-footnote">点日期查看当日复盘。无记录不按零值连线，未来留空。${result.comparison?.in_progress?'今天仍在进行，上周对应日为全天记录。':''}</p>`;
+`;
     $$('.weekly-day-bar',node).forEach(button=>button.onclick=()=>onDate(button.dataset.date));
     node._weeklyResize?.disconnect();
     node._weeklyResize=new ResizeObserver(()=>{
@@ -122,5 +124,5 @@ window.PlanVisuals = (() => {
     });
     node._weeklyResize.observe(node);
   }
-  return {color,symbol,duration,metric,change,summary,projects,daily,weekly};
+  return {color,symbol,duration,metric,dailyMinutes,change,summary,projects,daily,weekly};
 })();

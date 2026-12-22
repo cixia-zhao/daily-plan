@@ -27,9 +27,10 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
       if(mode.startsWith('ratio-')){board.effective_seconds=Number(mode.slice(6))*3600;active.segment_kind='interrupt_label';active.time_category='life';}
       if(mode==='excluded')active.included=false;
       if(mode==='long'){active.task_title='数学：多元函数微积分与线性代数复习';active.label_name='网课与例题推导及错题回顾';data.tasks.find(t=>t.id===math.id).title=active.task_title;}
-      if(mode==='english'){active.task_id=english.id;active.task_title=english.title;data.task_execution_board.push({task_id:english.id,effective_seconds:600});}
+      if(mode==='english'){active.task_id=english.id;active.task_title=english.title;data.task_execution_board.push({task_id:english.id,effective_seconds:600,total_seconds:600});}
       if(mode==='zero'){active.task_id=zero.id;active.task_title=zero.title;}
       if(mode==='deadline'){active.started_at=date+'T11:55:00+08:00';active.auto_stop_at=date+'T12:00:05+08:00';}
+      board.total_seconds=board.effective_seconds;
       if(mode==='idle')data.active_segment=null;
       await route.fulfill({response,json:data});
     });
@@ -61,7 +62,8 @@ if (!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw 
     assert(Math.abs(geometry[4].x-2)<1,'四分之三在左侧');
     await assertFits();
     const first=await percent();await page.clock.runFor(10000);assert(await percent()>first,'有效学习随时间推进');
-    for(const next of ['break','distracted','excluded','idle']){
+    await load('distracted');const distracted=await percent();await page.clock.runFor(10000);assert(await percent()>distracted,'分心计入总计');
+    for(const next of ['break','excluded','idle']){
       await load(next);const before=await percent();await page.clock.runFor(10000);assert.equal(await percent(),before,`${next}不推进`);
       assert(!(await root.evaluate(n=>n.classList.contains('is-running'))));
     }

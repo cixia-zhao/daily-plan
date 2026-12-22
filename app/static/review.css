@@ -121,7 +121,14 @@
 .review-period-status{margin:2px 0 0;color:var(--accent-strong);font-size:12px}
 .weekly-comparison{padding:16px 0 0;line-height:1.65}
 .weekly-comparison p{font-size:14px;margin:0 0 4px}
-.weekly-comparison small{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#weekly-comparison-heading,.weekly-chart-heading h2{display:inline-flex;align-items:center;position:relative}
+.weekly-chart-heading h2 .light-info{position:static}
+.weekly-chart-heading h2 .light-info span{left:0;transform:none;top:100%}
+.weekly-context>span:first-child{display:flex;align-items:center}
+.weekly-context #weekly-total-time{margin-left:0}
+#weekly-comparison-heading .light-info{position:static}
+#weekly-comparison-heading .light-info span{left:0;transform:none;top:auto;bottom:100%;white-space:pre-line;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
 #daily-review-save-status,#daily-gpt-save-status,#weekly-final-save-status,#weekly-gpt-save-status{font-size:13px;line-height:1.7;min-height:22px;margin:10px 0;overflow-wrap:anywhere}
 @media(max-width:760px){
  .review-week-heading{flex-wrap:wrap}

@@ -65,7 +65,7 @@ def test_draft_must_be_approved_before_tasks_can_be_checked(tmp_path):
     assert checked.json()["completed"] is True
 
 
-def test_unfinished_tasks_enter_review_pool_without_automatic_rollover(tmp_path):
+def test_unfinished_routes_no_longer_generate_carryovers(tmp_path):
     client = make_client(tmp_path)
     first_day = date.today()
     second_day = first_day + timedelta(days=1)
@@ -82,7 +82,7 @@ def test_unfinished_tasks_enter_review_pool_without_automatic_rollover(tmp_path)
         "date": second_day.isoformat(), "energy": "minimum", "available_minutes": 90, "day_type": "normal"
     }).json()
     pool = client.get("/api/carryovers").json()
-    assert len(pool) == len(first["tasks"])
+    assert not pool
     assert not {item["title"] for item in first["tasks"] if not item["is_sub"]} & {item["title"] for item in second["tasks"] if item.get("source") == "carryover"}
 
 
@@ -345,7 +345,8 @@ def test_legacy_alert_does_not_disable_exercise(tmp_path):
     })
     assert response.status_code == 201
     body = response.json()
-    assert any(task["category"] == "rehab" for task in body["tasks"])
+    assert not any(task["category"] == "rehab" for task in body["tasks"])
+    assert {"运动","睡眠"} <= {x["title"] for x in client.get("/api/routines").json()["items"]}
     assert body["safety_notice"] is None
 
 
@@ -364,6 +365,10 @@ def test_explicitly_rescheduled_task_is_added_on_target_day(tmp_path):
     client.post("/api/daily-plans/draft", json={
         "date": day2.isoformat(), "energy": "minimum", "available_minutes": 90, "day_type": "normal"
     })
+    from app.database import connect
+    with connect(client.app.state.database_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO carryovers(task_id,title,category,estimated_minutes) SELECT id,title,category,estimated_minutes FROM tasks WHERE plan_id=? ORDER BY id LIMIT 1",(first["id"],))
     carryover = client.get("/api/carryovers").json()[0]
     client.post(f"/api/carryovers/{carryover['id']}/resolve", json={
         "action": "reschedule", "target_date": day3.isoformat()
@@ -758,17 +763,17 @@ def test_zero_minute_main_tasks_are_excluded_from_daily_and_weekly_review_counts
     daily = client.get(f"/api/daily-review/{today}")
     assert daily.status_code == 200
     daily_body = daily.json()
-    assert daily_body["main_task_count"] == 2
+    assert daily_body["main_task_count"] == 1
     assert daily_body["main_completed_count"] == 1
-    assert daily_body["main_planned_minutes"] == 80
+    assert daily_body["main_planned_minutes"] == 60
 
     weekly = client.get("/api/weekly-review")
     assert weekly.status_code == 200
     weekly_body = weekly.json()
-    assert weekly_body["task_count"] == 2
+    assert weekly_body["task_count"] == 1
     assert weekly_body["completed_count"] == 1
-    assert weekly_body["completion_rate"] == 0.5
-    assert weekly_body["planned_minutes"] == 80
+    assert weekly_body["completion_rate"] == 1.0
+    assert weekly_body["planned_minutes"] == 60
 
 
 def test_zero_minute_main_tasks_do_not_enter_carryover_pool(tmp_path):
@@ -1009,7 +1014,7 @@ def test_settings_persist_weekly_prompt_templates(tmp_path):
     assert daily.json()["prompt_settings"]["daily_gpt_active_prompt_id"] == "daily_gpt_custom_1"
 
 
-def test_draft_uses_configured_main_route_default_minutes_and_keeps_rehab_when_enabled(tmp_path):
+def test_draft_uses_configured_main_route_default_minutes_and_moves_habits_out(tmp_path):
     client = make_client(tmp_path)
     settings = client.get("/api/settings").json()
     settings["rehab_enabled"] = True
@@ -1032,7 +1037,7 @@ def test_draft_uses_configured_main_route_default_minutes_and_keeps_rehab_when_e
     assert by_category["math"]["estimated_minutes"] == 0
     assert by_category["english"]["estimated_minutes"] == 5
     assert by_category["computer"]["estimated_minutes"] == 10
-    assert by_category["rehab"]["estimated_minutes"] == 0
+    assert "rehab" not in by_category
 
 
 def test_gpt_workbench_returns_daily_and_weekly_archives(tmp_path):

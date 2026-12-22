@@ -77,7 +77,7 @@ if (!base || !['127.0.0.1','localhost','[::1]'].includes(new URL(base).hostname)
         const surface=document.querySelector(matchMedia('(max-width:759px)').matches?'#plan-section':'.plan-list-surface');
         if(!surface)return null;
         const rect=surface.getBoundingClientRect(),tabs=document.querySelector('.plan-route-tabs').getBoundingClientRect(),actions=document.querySelector('#draft-actions').getBoundingClientRect();
-        const controls=['reset-day','carryover-button','adjust-checkin','plan-date-button'].map(id=>document.getElementById(id).getBoundingClientRect().height);
+        const controls=['reset-day','adjust-checkin','plan-date-button'].map(id=>document.getElementById(id).getBoundingClientRect().height);
         return {inset:tabs.left-rect.left,rightInset:rect.right-actions.right,padding:getComputedStyle(surface).paddingTop,controls,width:document.documentElement.scrollWidth,inner:innerWidth};
       });
       assert(metrics&&metrics.inset>=12&&metrics.rightInset>=12,'页签与按钮应有至少12px真实留白 '+JSON.stringify(metrics));

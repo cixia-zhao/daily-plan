@@ -282,3 +282,16 @@ class VocabularyCountsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     new_words: int = Field(strict=True, ge=0, le=10000)
     review_words: int = Field(strict=True, ge=0, le=10000)
+
+class GoalChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int = Field(gt=0)
+    previous: int = Field(ge=0)
+    minutes: int = Field(ge=0, le=720)
+    retain_segment: int | None = Field(default=None, gt=0)
+
+
+class GoalRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan_id: int = Field(gt=0)
+    changes: list[GoalChange] = Field(min_length=1, max_length=MAX_DAILY_TASKS)

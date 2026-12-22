@@ -62,7 +62,7 @@
         <h3>临时添加</h3><p class="muted">不改原计划，已有记录保留。添加后可直接开始。</p>
         <label>活动名称<input name="title" maxlength="100" required></label>
         <label>归入类别<select name="category"></select></label>
-        <label>事项类型<select name="task_type"><option value="daily_goal">每日目标</option><option value="habit">习惯</option><option value="todo">具体待办</option></select></label>
+        <input type="hidden" name="task_type" value="daily_goal">
         <div class="actions"><button class="primary" type="submit">添加活动</button><button class="ghost-button record-cancel" type="button">取消</button></div>
       </form>
 </div>
@@ -124,13 +124,7 @@
       <label>默认目标分钟
         <input id="route-project-minutes" name="default_minutes" type="number" min="0" max="720" step="1" inputmode="numeric" placeholder="留空按 0">
       </label>
-      <label>事项类型
-        <select id="route-project-kind" name="kind">
-          <option value="daily_goal">每日目标</option>
-          <option value="habit">习惯</option>
-          <option value="todo">具体待办</option>
-        </select>
-      </label>
+      <input type="hidden" id="route-project-kind" name="kind" value="daily_goal">
     </div>
     <fieldset class="route-project-route-group">
       <legend>归属航线</legend>

@@ -49,7 +49,7 @@ with sqlite3.connect(database) as db:
     const activeId = fixture(db, current.id, today, today + 'T11:30:00');
     const dialog = page.getByRole('dialog', { name: '核对计时', exact: true });
 
-    await page.goto(base + '/');
+    await page.goto(base + '/?view=plan');
     await dialog.getByText('跨过午夜，已自动停在 23:59。', { exact: true }).waitFor();
     const input = dialog.getByLabel('实际结束时间');
     assert.equal(await input.evaluate(node => getComputedStyle(node).fontSize), '16px');

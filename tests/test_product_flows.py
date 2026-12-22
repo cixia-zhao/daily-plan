@@ -98,11 +98,19 @@ def test_temporary_activity_keeps_segments_and_can_execute(tmp_path):
     assert client.get(f'/api/daily-execution/{DAY}').json()['active_segment']['task_id'] == temporary['id']
 
 
+def legacy_exercise(client,plan):
+    from app.database import connect
+    with connect(client.app.state.database_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO tasks(plan_id,title,category,estimated_minutes,priority,completion_criteria,task_type) VALUES(?, '运动','rehab',20,3,'运动','habit')",(plan["id"],))
+    return task(client.get(f'/api/daily-plans/{DAY}').json(),'rehab')
+
+
 def test_over_goal_execution_and_habit_rest_never_destroy_duration(tmp_path):
     client = client_for(tmp_path)
     plan = plan_for(client, targets={'math':10, 'rehab':20})
     assert span(client, task(plan,'math')['id'], end='10:00').status_code == 200
-    exercise = task(plan,'rehab')
+    exercise = legacy_exercise(client,plan)
     assert span(client, exercise['id'], '10:00','10:20').status_code == 200
     for status in ['rest','missed','done']:
         assert client.patch(f"/api/tasks/{exercise['id']}", json={'habit_status':status}).status_code == 200
@@ -114,13 +122,19 @@ def test_over_goal_execution_and_habit_rest_never_destroy_duration(tmp_path):
     assert task(client.get(f'/api/daily-plans/{DAY}').json(), 'math')['actual_minutes'] == 60
 
 
-def test_only_explicit_todos_generate_pool_even_zero_target_sub_route(tmp_path):
+def test_legacy_todos_can_still_reschedule_zero_target_sub_route(tmp_path):
     client = client_for(tmp_path)
     plan = plan_for(client, targets={'math':240,'english':30,'rehab':20})
     concrete = task(plan,'writing')
     assert client.patch(f"/api/tasks/{concrete['id']}", json={'task_type':'todo'}).status_code == 200
     tomorrow = (date.fromisoformat(DAY)+timedelta(days=1)).isoformat()
     plan_for(client, tomorrow)
+    pool = client.get('/api/carryovers').json()
+    assert pool == []
+    from app.database import connect
+    with connect(client.app.state.database_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO carryovers(task_id,title,category,estimated_minutes) SELECT id,title,category,estimated_minutes FROM tasks WHERE id=?",(concrete["id"],))
     pool = client.get('/api/carryovers').json()
     assert len(pool) == 1 and pool[0]['task_id'] == concrete['id']
     assert not any(row['source']=='carryover' for row in client.get(f'/api/daily-plans/{tomorrow}').json()['tasks'])
@@ -237,20 +251,20 @@ def test_old_database_copy_migration_preserves_original_rows_and_is_idempotent(t
             assert db.execute(f'SELECT * FROM {table}').fetchall()==rows[table]
 
 
-def test_concrete_todo_duration_is_not_completion_and_enters_pool(tmp_path):
+def test_new_timed_todo_uses_total_without_pool(tmp_path):
     client=client_for(tmp_path)
     plan=plan_for(client, targets={'math':10})
     concrete=task(plan,'math')
     client.patch(f"/api/tasks/{concrete['id']}",json={'task_type':'todo'})
     assert span(client,concrete['id']).status_code==200
-    assert task(client.get(f'/api/daily-plans/{DAY}').json(),'math')['completed'] is False
+    assert task(client.get(f'/api/daily-plans/{DAY}').json(),'math')['completed'] is True
     plan_for(client,'2026-10-12')
-    assert client.get('/api/carryovers').json()[0]['task_id']==concrete['id']
+    assert client.get('/api/carryovers').json()==[]
 
 
 def test_habit_done_does_not_fabricate_minutes(tmp_path):
     client=client_for(tmp_path);plan=plan_for(client,targets={'rehab':20})
-    exercise=task(plan,'rehab')
+    exercise=legacy_exercise(client,plan)
     changed=client.patch(f"/api/tasks/{exercise['id']}",json={'habit_status':'done'}).json()
     assert changed['completed'] is True
     assert changed['actual_minutes']==0

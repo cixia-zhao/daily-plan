@@ -86,7 +86,7 @@ const link = item => base + '/execute?' + new URLSearchParams({ source: 'preview
       ? { date: day, items: [], unavailable: true }
       : { date: day, items: schedule, plan_status: 'approved', remaining: 2 } }));
     await page.setViewportSize({ width: 1100, height: 880 });
-    await page.goto(base + '/');
+    await page.goto(base + '/?view=plan');
     await page.locator('#hub-retry').waitFor();
     offline = false;
     await page.locator('#hub-retry').click();

@@ -16,7 +16,7 @@ if(!base||new URL(base).hostname!=='127.0.0.1')throw Error('仅本机临时库')
   const before=await api('daily-execution/'+past),errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('/api/')&&r.method()!=='GET')writes.push(r.method()+' '+r.url());});
   await page.goto(base+'/review?date='+past);await page.waitForFunction(()=>document.querySelector('#review-workspace-content').getAttribute('aria-busy')==='false');
-  await page.locator('.primary-nav [data-nav=execute]').click();
+  await page.locator('#review-execute-link').click();
   await page.waitForURL('**/execute?date='+past);
   await page.locator('.history-date time').waitFor();await page.locator('#history-loading').waitFor({state:'hidden'});
   assert.equal(await page.locator('.history-date time').getAttribute('datetime'),past);
@@ -26,14 +26,14 @@ if(!base||new URL(base).hostname!=='127.0.0.1')throw Error('仅本机临时库')
   assert.equal(await page.locator('#execution-controls').getAttribute('aria-modal'),null);
   assert(!(await page.locator('main').evaluate(e=>e.inert)),'内嵌时间轴不遮挡项目');
   assert.equal(await page.locator('.task-start-button:visible').count(),0,'历史没有新计时入口');
-  await page.locator('.primary-nav [data-nav=today]').click();
+  await page.locator('.history-plan').click();
   await page.waitForURL('**/?date='+past);await page.locator('#open-execution-desk').waitFor();
   assert.match(await page.locator('#open-execution-desk').innerText(),/查看当日执行记录/);
   await page.reload();await page.locator('#open-execution-desk').waitFor();assert.equal(await page.locator('#plan-date').inputValue(),past);
   await page.locator('#open-execution-desk').click();await page.locator('.history-date time').waitFor();
   assert(new URL(page.url()).pathname==='/execute');
   await page.locator('.primary-nav [data-nav=review]').click();await page.waitForURL('**/review?date='+past+'*');
-  await page.locator('.primary-nav [data-nav=today]').click();
+  await page.locator('#review-plan-link').click();
   assert.equal(await page.locator('#plan-jump-today').innerText(),'回到今天');
   await page.locator('#plan-jump-today').click();await page.waitForURL('**/?date='+today);assert.equal(await page.locator('#plan-date').inputValue(),today,'今天无计划则回到目标填写页');
   assert.equal(writes.length,0,'纯浏览不产生业务写入');
@@ -60,9 +60,8 @@ if(!base||new URL(base).hostname!=='127.0.0.1')throw Error('仅本机临时库')
   await api('vocabulary-counts/'+today,'PUT',{new_words:12,review_words:25});
   const math=currentPlan.tasks.find(t=>t.category==='math');await api('daily-execution/'+today+'/tasks/start','POST',{task_id:math.id,label_id:'effective_math_course'});
   await page.goto(base+'/?date='+past);await page.locator('#plan-jump-today').click();
-  await page.waitForURL('**/?date='+today);await page.locator('#open-execution-desk').waitFor();
-  assert(await page.locator('#plan-jump-today').isHidden(),'回到今天留在计划并收起入口，即使今天正在计时');
-  await page.locator('.primary-nav [data-nav=execute]').click();await page.waitForURL('**/execute?date='+today);
+  await page.waitForURL('**/execute?date='+today);
+  assert.equal(await page.locator('#plan-jump-today').count(),0);
   await page.locator('#execute-stop:not(:disabled)').waitFor();
   await api('daily-execution/'+today+'/stop','POST');
   assert.deepEqual(errors,[]);console.log('PASS: 三页保留日期／刷新／空白、草稿和计时中均回到今天计划、历史全项目与内嵌时间轴、无浏览写入、编辑刷新、空日期及坏日期、四视口');

@@ -70,13 +70,20 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   assert.match(await status.innerText(),/复盘已保存到服务器，核对于/,'读取时间与保存时间分开');
   await page.locator('.review-week-step[data-scope=weekly]').click();await ready();
   assert.equal(new URL(page.url()).searchParams.get('date'),day,'周视图保留日期锚点');
-  assert.equal(await page.locator('#review-selected-label').innerText(),'2026/10/12 — 2026/10/18','周范围为只读文字');
+  assert.equal(await page.locator('#review-selected-label').innerText(),'10月12日–10月18日','周范围为只读文字');
   assert.equal(await page.locator('#calendar-modal').count(),0);
   assert.match(await page.locator('#review-period-status').innerText(),/本周进行中/);
   await page.locator('#review-data-tab').click();
   // 浏览器时间固定用于交互测试；比较范围以服务端的真实截止日为准，不能写死运行日期。
   const comparison=(await api(`weekly-review?anchor_date=${day}`)).comparison;
-  assert((await page.locator('#weekly-comparison-range').innerText()).includes(`${comparison.start_date}—${comparison.through_date} 对比 ${comparison.previous_start_date}—${comparison.previous_end_date}`));
+  const info=page.locator('#weekly-comparison-heading .light-info');
+  assert(await info.locator('span').isHidden());
+  await info.click();
+  await info.locator('span').waitFor();
+  const detail=await info.locator('span').innerText();
+  for(const [start,end] of [[comparison.start_date,comparison.through_date],[comparison.previous_start_date,comparison.previous_end_date]]){
+    assert(detail.includes(start.replaceAll('-','/')) && detail.includes(end.slice(5).replace('-','/')));
+  }
   for(const [width,height] of [[360,640],[390,844],[768,1024],[1024,680]]) {
    await page.setViewportSize({width,height});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'周页面无横向溢出');

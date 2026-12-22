@@ -8,6 +8,7 @@ from .models import SCHEMA
 
 _COLUMN_MIGRATIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "tasks": (
+        ("total_goal","INTEGER NOT NULL DEFAULT 0"),
         ("sub_category", "TEXT"),
         ("is_sub", "INTEGER DEFAULT 0"),
         ("completion_override", "INTEGER"),
@@ -75,7 +76,9 @@ def initialize(path: str | Path) -> None:
             for name, ddl_suffix in additions:
                 if name not in columns:
                     cursor.execute(f'ALTER TABLE "{table}" ADD COLUMN "{name}" {ddl_suffix}')
-        connection.executescript(SCHEMA)
+        connection.executescript("BEGIN IMMEDIATE;\n"+SCHEMA)
+        from .services.routines import initialize_rules
+        initialize_rules(connection)
 
 
 @contextmanager

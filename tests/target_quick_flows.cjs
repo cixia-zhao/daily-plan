@@ -12,7 +12,7 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Erro
  const health=await api('system/health');assert(health.database_path.startsWith('/tmp/')&&!health.ai_enabled);
  await api('daily-plans/draft','POST',{date:'2026-10-18',energy:'normal',day_type:'normal',target_minutes:{math:135,english:20,computer:45,rehab:20}});
  const historyLoaded=page.waitForResponse(r=>r.url().includes('/api/target-suggestions'));
- await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===4);
+ await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===3);
  const math=page.locator('[data-target-category=math]'),english=page.locator('[data-target-category=english]');
  await historyLoaded;
  await math.focus();const suggestions=page.locator('#target-suggestions');

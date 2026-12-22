@@ -5,7 +5,7 @@ const base=process.env.DAILY_PLAN_TEST_URL;if(!base||!['127.0.0.1','localhost'].
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const api=async(path,method='GET',data)=>{const r=await page.request.fetch(`${base}/api/${path}`,{method,data});assert(r.ok(),await r.text());return r.json();};
  assert((await api('system/health')).database_path.startsWith('/tmp/'));
- await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===4);
+ await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===3);
  assert(await page.locator('#morning-energy-field').isHidden());assert(await page.locator('#morning-day-type-field').isHidden());
  await page.locator('#checkin-form [type=submit]').click();await page.locator('#plan-section').waitFor();
  let plan=await api('daily-plans/2026-10-19');assert.equal(plan.energy,'normal');assert.equal(plan.day_type,'normal');
@@ -14,7 +14,7 @@ const base=process.env.DAILY_PLAN_TEST_URL;if(!base||!['127.0.0.1','localhost'].
  await page.locator('summary').filter({hasText:'日常计划'}).click();await page.waitForFunction(()=>document.querySelector('[name=current_stage]').value.length>0);
  await page.locator('[name=show_energy_selector]').setChecked(energy);await page.locator('[name=show_day_type_selector]').setChecked(dayType);
  await page.locator('#settings-form [type=submit]').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('保存'));
- await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===4);};
+ await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===3);};
  await toggle(true,false);assert(await page.locator('#morning-energy-field').isVisible());assert(await page.locator('#morning-day-type-field').isHidden());
  await page.locator('[name=energy][value=ample]').check();await page.locator('#checkin-form [type=submit]').click();await page.locator('#plan-section').waitFor();
  plan=await api('daily-plans/2026-10-19');assert.equal(plan.energy,'ample');assert.equal(plan.day_type,'normal');await api('daily-data/2026-10-19','DELETE');

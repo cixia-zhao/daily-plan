@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     position INTEGER NOT NULL DEFAULT 0,
     completed INTEGER NOT NULL DEFAULT 0,
     completion_override INTEGER,
+    total_goal INTEGER NOT NULL DEFAULT 0,
     task_type TEXT,
     habit_status TEXT,
     legacy_actual_minutes INTEGER,
@@ -187,5 +188,42 @@ CREATE TABLE IF NOT EXISTS daily_reset_snapshots (
     created_at TEXT NOT NULL,
     snapshot_json TEXT NOT NULL,
     restored_at TEXT
+);
+"""
+
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS routine_rules(
+ id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ hub_item_id INTEGER, hub_bucket TEXT, hub_origin_title TEXT,
+ sync TEXT, sync_at TEXT, handoff_key TEXT UNIQUE, action TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS routine_hub_day ON routine_rules(substr(created_at,1,10),hub_item_id)
+ WHERE hub_item_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS routine_versions(
+ rule_id INTEGER NOT NULL REFERENCES routine_rules(id), since TEXT NOT NULL,
+ spec TEXT NOT NULL, PRIMARY KEY(rule_id,since)
+);
+CREATE TABLE IF NOT EXISTS routine_days(
+ rule_id INTEGER NOT NULL REFERENCES routine_rules(id), day TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending', completed_at TEXT, override TEXT, moved_to TEXT,
+ PRIMARY KEY(rule_id,day)
+);
+CREATE INDEX IF NOT EXISTS routine_days_date ON routine_days(day);
+CREATE TABLE IF NOT EXISTS routine_delivery(
+ rule_id INTEGER NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL, claimed_at TEXT NOT NULL,
+ PRIMARY KEY(rule_id,day)
+);
+CREATE TABLE IF NOT EXISTS routine_batches(
+ key TEXT PRIMARY KEY, payload TEXT NOT NULL, result TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS routine_receipts(
+ request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, result_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS routine_hub_state(
+ rule_id INTEGER PRIMARY KEY REFERENCES routine_rules(id), title TEXT NOT NULL,
+ remote_version TEXT, can_reopen INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS routine_options(
+ name TEXT PRIMARY KEY, value TEXT NOT NULL
 );
 """

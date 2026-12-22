@@ -62,7 +62,13 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Er
   await page.waitForFunction(()=>document.querySelector('#review-workspace-content').getAttribute('aria-busy')==='false');
   const summary=await page.locator('#daily-time-summary').innerText();
   for(const name of ['有效学习','分心','主动休息','外部打断','生活活动'])assert(summary.includes(name),name);
-  assert.match(await page.locator('#daily-visual-metrics').innerText(),/75%/);assert.match(summary,/空档不推断为休息/);
+  assert.match(await page.locator('#daily-visual-metrics').innerText(),/75%/);assert.doesNotMatch(summary,/空档不推断为休息/);
+  const info=page.locator('#daily-time-summary .light-info');
+  await info.tap();
+  await info.locator('span').waitFor();
+  assert.match(await info.innerText(),/空档不推断为休息/);
+  await page.keyboard.press('Escape');
+  await info.locator('span').waitFor({state:'hidden'});
   assert(Math.abs((await api(`daily-review/${day}`)).time_summary.effective_ratio-.75)<.001,'实时学习产生的数秒不改变75%的显示口径');
   for(const width of [360,390,768,1024]){
    await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

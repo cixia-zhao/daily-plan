@@ -4,28 +4,22 @@
   <button id="execute-load-retry" class="ghost-button load-retry" type="button" hidden>重新读取</button>
 </section>
 
-<div class="execution-section-tabs surface-tabs" role="tablist" aria-label="执行内容"><span class="surface-tab-indicator" aria-hidden="true"></span><button id="execution-courses-tab" class="surface-tab" type="button" role="tab" aria-selected="true" aria-controls="execute-panel">课程</button><button id="execution-complete-tab" class="surface-tab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="execute-submit-panel">完成与复盘</button></div>
+<h1 class="sr-only">今日执行</h1>
+<div class="day-line plan-toolbar">{% include 'plan_date_button.html' %}<a href="/?view=plan">查看计划</a></div>
+<div class="execution-section-tabs surface-tabs" role="tablist" aria-label="执行内容"><span class="surface-tab-indicator" aria-hidden="true"></span><button id="execution-courses-tab" class="surface-tab" type="button" role="tab" aria-selected="true" aria-controls="execute-panel">航线</button><button id="execution-complete-tab" class="surface-tab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="execute-submit-panel">待办和习惯 <span id="light-count"></span></button></div>
 <div class="execute-workspace">
   <section id="execute-panel" class="panel hidden" role="tabpanel" aria-labelledby="execution-courses-tab">
-    <div class="execute-layout">
+    <div class="execute-layout panel">
       <div class="execute-main">
         <div id="execute-task-list" class="execution-task-list"></div>
         <div id="execute-route-project-footer" class="execute-route-project-footer">
-          <button id="route-project-open" class="ghost-button execute-route-project-trigger" type="button">新建航线项目</button>
+          <button id="route-project-open" class="ghost-button execute-route-project-trigger" type="button">新建航线项目<svg class="ui-icon" aria-hidden="true"><use href="/static/icons/ui.svg?v={{ static_version('icons/ui.svg') }}#plus"></use></svg></button>
         </div>
       </div>
     </div>
+    <button id="goal-check" type="button" class="paper-line">核对完成情况</button>
+  </section>
+  <section id="execute-submit-panel" class="panel hidden" role="tabpanel" aria-labelledby="execution-complete-tab" hidden>
+    <div id="light-list"></div>
   </section>
 </div>
-
-<section id="execute-submit-panel" class="panel hidden" role="tabpanel" aria-labelledby="execution-complete-tab" hidden>
-  <div class="section-heading"><div><h2>完成情况与复盘</h2><p class="muted">勾选后自动保存；复盘可以晚点写。</p></div></div>
-  <div id="execute-submit-list" class="execution-task-list"></div>
-  <section id="execute-submit-zero-group" class="submit-zero-group hidden">
-    <button id="execute-submit-zero-toggle" class="ghost-button section-toggle-button" type="button" aria-expanded="false">展开今日原计划为 0 分的项目</button>
-    <div id="execute-submit-zero-list" class="execution-task-list hidden"></div>
-  </section>
-  <div class="actions">
-    <button id="enter-review" class="primary" type="button" disabled>进入复盘</button>
-  </div>
-</section>

@@ -12,27 +12,11 @@
 <div id="today-page-header" class="plan-toolbar" role="group" aria-label="计划操作">
   <input id="plan-date" type="hidden">
   <div class="plan-edition">
-    <button id="plan-date-button" class="plan-tool" type="button" aria-haspopup="dialog">
-      <span id="plan-date-caption" class="plan-date-caption"></span>
-      <span class="plan-date-display"><span id="plan-date-label">选择日期</span>{{ icon('down') }}</span>
-    </button>
-    <div class="carryover-entry">
-      <button id="carryover-button" class="plan-tool carryover-button" type="button" aria-haspopup="dialog" aria-expanded="false">
-        <span class="carryover-button-label">待审池</span>{{ icon('link-out') }}
-        <span id="carryover-dot" class="carryover-dot hidden" aria-hidden="true"></span>
-      </button>
-      <div id="carryover-popover" class="carryover-popover hidden" role="dialog" aria-label="待审池" aria-hidden="true">
-        <div class="carryover-popover-head">
-          <h2>待审池 <span id="carryover-count" class="count">0</span></h2>
-          <button id="carryover-close" type="button" class="ui-icon-button ui-icon-button-close" aria-label="关闭待审池" title="关闭待审池"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons/ui.svg?v={{ static_version('icons/ui.svg') }}#close"></use></svg></button>
-        </div>
-        <p id="carryover-empty" class="muted hidden">当前没有未完成的具体待办。</p>
-        <p id="carryover-hint" class="muted">选择重排日期、拆小名称或直接放下。</p>
-        <div id="carryover-popover-list" class="stack"></div>
-      </div>
-    </div>
+    <button type="button" id="plan-back" aria-label="返回执行，放弃未应用的目标修改" hidden><svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
+    {% include 'plan_date_button.html' %}
   </div>
   <div class="plan-day-actions" role="group" aria-label="日期操作">
+    <span class="revision-caption">调整今日计划</span>
     <button id="plan-jump-today" class="plan-tool" type="button" hidden>回到今天</button>
     <button id="reset-day" class="plan-tool" type="button" aria-label="重置所选日期">重置</button>
     <button id="restore-reset" class="plan-tool" type="button" hidden>恢复记录</button>
@@ -60,8 +44,12 @@
     </div>
   </form>
 </section>
+<section class="panel" id="morning-light"><h2>待办和习惯</h2><div id="light-list"></div></section>
 </div>
 
+<div class="execution-mini" id="plan-mini" hidden>
+  <strong></strong><time></time><button type="button" class="primary">停止</button>
+</div>
 <div id="today-review-stage" class="hidden">
 <section id="plan-section" class="today-plan-shell">
   <div id="degraded-notice" class="notice hidden">AI 暂不可用，已按本地规则生成。</div>
@@ -74,8 +62,10 @@
   <div class="plan-list-surface">
   <div class="plan-route-tabs" aria-label="清单分组">
     <button type="button" class="plan-route-tab active" data-route="main" aria-pressed="true">主要安排</button>
+    <button type="button" class="plan-route-tab" data-route="light" aria-pressed="false">待办和习惯</button>
     <button type="button" class="plan-route-tab" data-route="sub" aria-pressed="false">其他活动 <span id="compact-sub-count"></span></button>
   </div>
+  <div id="plan-light" hidden></div>
   <div class="columns-layout">
     <div class="main-column">
       <div class="column-title"><h3>主航线</h3><span class="badge">基准/日常</span></div>
@@ -96,15 +86,19 @@
     <div id="draft-actions" class="actions draft-actions">
       <div class="action-buttons">
         <button id="save-draft" class="secondary">暂存草稿</button>
-        <button id="approve-plan" class="primary">确认并进入执行台</button>
-        <button id="open-execution-desk" class="primary btn-submit hidden">进入执行台</button>
+        <button id="approve-plan" class="primary">确认计划</button>
+        <button id="open-execution-desk" class="primary btn-submit hidden">开始执行</button>
       </div>
     </div>
   </div>
-  <details class="methods plan-methods"><summary>执行建议</summary><ul id="method-list"></ul></details>
+
   </div>
 </section>
 </div>
+<dialog id="goal-conflict" class="light-dialog" aria-labelledby="conflict-title">
+  <header><h2 id="conflict-title"></h2><button type="button" class="ui-icon-button ui-icon-button-close" aria-label="关闭">{{ icon('close') }}</button></header>
+  <p></p><button type="button" class="paper-line" value="latest"></button><button type="button" class="paper-line" value="mine"></button>
+</dialog>
 <button id="hub-retry" type="button" class="ghost-button" hidden>周安排暂时无法读取，点击重试</button>
 <details id="hub-schedule" class="hub-schedule" hidden>
   <summary><span>来自周编排</span><span id="hub-schedule-count" class="muted"></span></summary>

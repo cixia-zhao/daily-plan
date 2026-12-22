@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.routers.deps import begin_immediate, db_session
-from app.schemas import CarryoverResolution, DraftRequest, PlanUpdate, RouteProjectInput, TaskDraft, TaskUpdate
+from app.schemas import CarryoverResolution, DraftRequest, GoalRevision, PlanUpdate, RouteProjectInput, TaskDraft, TaskUpdate
 from app.services.catalog import MAX_DAILY_TASKS, default_task_type_for
 from app.services.clock import now_iso, today_iso
 from app.services.daily_reset import restore_snapshot, save_reset_snapshot, snapshot_metadata
@@ -35,22 +35,6 @@ from app.services.settings_store import (
 from app.services.task_rules import build_rule_plan, validate_ai_tasks
 
 router = APIRouter()
-
-
-def _capture_unfinished(connection, before_date: str) -> None:
-    rows = connection.execute(
-        """SELECT t.id, t.title, t.category, t.estimated_minutes
-           FROM tasks t JOIN plans p ON p.id=t.plan_id
-           WHERE p.status IN ('approved', 'submitted') AND p.plan_date < ? AND t.completed=0
-               AND t.task_type='todo' AND t.hub_item_id IS NULL""",
-        (before_date,),
-    ).fetchall()
-    for row in rows:
-        connection.execute(
-            """INSERT OR IGNORE INTO carryovers(task_id,title,category,estimated_minutes)
-               VALUES(?,?,?,?)""",
-            (row["id"], row["title"], row["category"], row["estimated_minutes"]),
-        )
 
 
 def _validate_plan_tasks_for_update(tasks: list[TaskDraft], available_minutes: int) -> None:
@@ -120,7 +104,6 @@ def create_draft(payload: DraftRequest, request: Request):
         existing = connection.execute("SELECT id,status FROM plans WHERE plan_date=?", (day,)).fetchone()
         if existing and existing["status"] in ("approved", "submitted"):
             raise HTTPException(409, "当日计划已经确认或提交")
-        _capture_unfinished(connection, day)
         settings = get_settings(connection)
         custom_sub_projects = draft_custom_sub_projects(settings)
         _ensure_durable_project_capacity(len(settings["main_project_categories"]) + len(custom_sub_projects))
@@ -296,6 +279,40 @@ def update_plan(plan_date: date, payload: PlanUpdate, request: Request):
         connection.execute("DELETE FROM tasks WHERE plan_id=?", (plan["id"],))
         insert_tasks(connection, plan["id"], tasks)
         return serialize_plan(connection, day)
+
+
+@router.patch("/daily-plans/{plan_date}/goals")
+def revise_goals(plan_date: date, payload: GoalRevision, request: Request):
+    """先核对整批目标，再按任务 ID 原位更新。"""
+    day = plan_date.isoformat()
+    if day != today_iso():
+        raise HTTPException(422, "只能调整今天的目标")
+    if len({c.id for c in payload.changes}) != len(payload.changes):
+        raise HTTPException(422, "同一项目只能提交一次")
+    with db_session(request) as db:
+        begin_immediate(db)
+        plan = serialize_plan(db, day)
+        if plan["id"] != payload.plan_id or plan["status"] not in ("approved", "submitted"):
+            raise HTTPException(409, "计划已经变更，请重新查看")
+        tasks = {t["id"]: t for t in plan["tasks"] if not t["is_sub"]}
+        active = get_active_execution_segment(db, day)
+        updates = []
+        for change in payload.changes:
+            task = tasks.get(change.id)
+            if not task:
+                raise HTTPException(409, "航线已变更，请重新查看")
+            current = task["estimated_minutes"]
+            if current == change.minutes:
+                continue
+            running = active and active["task_id"] == change.id and change.minutes == 0
+            if current != change.previous or (running and active["id"] != change.retain_segment):
+                raise HTTPException(409, dict(message="请核对目标修改", id=change.id,
+                                              current=current, segment=active["id"] if running else None))
+            updates.append((change.minutes, change.id, plan["id"]))
+        if updates:
+            db.executemany("UPDATE tasks SET estimated_minutes=? WHERE id=? AND plan_id=?", updates)
+            sync_plan_tasks_to_db(db, plan["id"])
+        return serialize_plan(db, day)
 
 
 @router.post("/daily-plans/{plan_date}/approve")

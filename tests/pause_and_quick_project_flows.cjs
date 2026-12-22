@@ -25,10 +25,11 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
     await page.goto(`${base}/execute`);
     await page.locator('#execute-panel').waitFor();
 
-    // 1. 验证副航线底部「新建航线项目」入口：无需展开副航线即可见，纯文字无 + 号，触控热区 >= 44px
+    // 1. 验证副航线底部「新建航线项目」入口：无需展开副航线即可见，名称和独立加号图标，触控热区 >= 44px
     const routeBtn = page.locator('#route-project-open');
     await routeBtn.waitFor({ state: 'visible' });
-    assert.equal((await routeBtn.innerText()).trim(), '新建航线项目', '按钮必须是纯文字「新建航线项目」，不含 + 号');
+    assert.equal((await routeBtn.innerText()).trim(), '新建航线项目', '按钮名称保持「新建航线项目」');
+    assert(await routeBtn.locator('svg').isVisible());
     const routeBtnBox = await routeBtn.boundingBox();
     assert(routeBtnBox.height >= 44, '新建航线项目按钮触控高度 >= 44px');
     const subToggle = page.locator('[data-section-key="sub-route"]');
@@ -92,7 +93,7 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
     const goalLabelText = (await page.locator('#execute-goal-label').innerText()).trim();
     assert(!goalLabelText.includes('今日'), `目标行不应包含「今日」：${goalLabelText}`);
     assert(!goalLabelText.includes('·'), `目标行不应包含「·」：${goalLabelText}`);
-    assert.match(goalLabelText, /有效\s+\S+.*分/);
+    assert.match(goalLabelText, /总计\s+\S+.*分/);
 
     // 尚未主动选项目时点 ▶：应展开项目选择列表，选完即开始
     const playBtn = page.locator('#execute-play');
@@ -220,7 +221,7 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
     // 3. 桌面视口验证：卡片点击选中某课程后再点 ▶ 直接开始计时不弹窗 + 无横向溢出
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.locator('#execution-controls').waitFor({ state: 'visible' });
-    await page.locator('.execution-task-card', { hasText: '期末复习' }).click();
+    await page.locator('.execution-task-card', { hasText: '期末复习' }).locator('h3').click();
     await playBtn.click();
     await page.waitForFunction(() => !document.querySelector('#execute-pause').hidden);
     assert(await projectMenu.isHidden(), '在执行页选中项目后点 ▶ 直接开跑，不反复弹窗');
@@ -273,7 +274,7 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
     const nyPage = await browser.newPage({ viewport: { width: 1280, height: 860 }, timezoneId: 'America/New_York' });
     nyPage.on('pageerror', error => errors.push(error.message));
     await nyPage.goto(`${base}/execute`);
-    await nyPage.locator('.execution-task-card', { hasText: '期末复习' }).click();
+    await nyPage.locator('.execution-task-card', { hasText: '期末复习' }).locator('h3').click();
     await nyPage.locator('#execute-play').click();
     await nyPage.waitForFunction(() => !document.querySelector('#auto-stop-open').hidden);
     await nyPage.locator('#auto-stop-open').click();

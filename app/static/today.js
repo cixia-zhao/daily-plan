@@ -1,4 +1,4 @@
-/* 今天页：晨间目标录入、计划草稿微调、航线切换与内联纸面待审池。 */
+/* 今天页：晨间目标录入、计划草稿微调、航线切换与独立清单。 */
 if (page === 'today') {
   const ROUTE_SLOT_COUNT = 5;
   const SUB_CATEGORY_SHORT_LABELS = {
@@ -10,23 +10,68 @@ if (page === 'today') {
   const dateInput = $('#plan-date');
   const dateButton = $('#plan-date-button');
   const todayButton = $('#plan-jump-today');
-  const carryoverButton = $('#carryover-button');
-  const carryoverPopover = $('#carryover-popover');
-  const carryoverClose = $('#carryover-close');
-  const carryoverDot = $('#carryover-dot');
-  const carryoverEmpty = $('#carryover-empty');
-  const carryoverHint = $('#carryover-hint');
-  const carryoverCount = $('#carryover-count');
-  const carryoverList = $('#carryover-popover-list');
   const requestedDate = new URLSearchParams(location.search).get('date');
   dateInput.value = PlanUI.validDate(requestedDate) ? requestedDate : todayIso();
-  const weekdayFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'short' });
   renderPlanDate();
 
   let currentPlan = null;
+  const fromExecution = new URLSearchParams(location.search).get('view')==='plan' &&
+    document.referrer.startsWith(location.origin+'/execute');
+  function revisiting(plan=currentPlan){
+    return plan && plan.status!=='draft' && plan.date===todayIso();
+  }
+  const mini = $('#plan-mini'), stopMini = $('button',mini);
+  let timer, timerRequest = 0;
+  function resetTimer(){
+    ++timerRequest;
+    timer = null;
+    mini.hidden = true;
+  }
+  function elapsed(){
+    return timer.active.seconds + Math.floor((performance.now()-timer.at)/1000);
+  }
+  function tickMini(){
+    if(!timer)return;
+    if(!revisiting()||timer.day!==dateInput.value)return resetTimer();
+    const seconds=timer.previous+(timer.active.focus_group_id&&!timer.active.included?0:elapsed());
+    $('time',mini).textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+  }
+  async function syncMini(){
+    if(!revisiting() || currentPlan.date!==dateInput.value)return resetTimer();
+    if(document.hidden||stopMini.disabled)return;
+    const day=currentPlan.date, seq=++timerRequest;
+    try{
+      const state=await api('/api/daily-execution/'+day);
+      if(seq!==timerRequest||dateInput.value!==day)return;
+      const active=state.active_segment;
+      if(!active)return resetTimer();
+      const previous=active.focus_group_id?state.segments.reduce((sum,s)=>
+        s.id!==active.id && s.focus_group_id===active.focus_group_id && s.segment_kind==='effective' && s.included ? sum+s.seconds : sum,0):0;
+      timer={day,active,previous,at:performance.now()};
+      $('strong',mini).textContent=active.task_title;
+      mini.hidden=false;
+      tickMini();
+    }catch{if(seq===timerRequest&&timer)$('strong',mini).textContent='待同步 · '+timer.active.task_title;}
+  }
+  stopMini.onclick=async()=>{
+    if(!timer||timer.day!==todayIso()||timer.day!==dateInput.value)return;
+    const {day,active}=timer;
+    stopMini.disabled=true;
+    ++timerRequest;
+    try{
+      await api('/api/daily-execution/'+day+'/stop',{method:'POST',body:JSON.stringify({
+        segment_id:active.id,started_at:active.started_at,elapsed_seconds:elapsed()
+      })});
+      resetTimer();
+      toast('本段计时已停止');
+    }catch(e){toast(e.message);}
+    finally{stopMini.disabled=false;syncMini();}
+  };
+  setInterval(tickMini,1000);
+  setInterval(syncMini,15000);
+  document.addEventListener('visibilitychange',syncMini);
+  window.addEventListener('pageshow',e=>{if(e.persisted)syncMini();});
   let swapSourceId = null;
-  let carryoverItems = [];
-  let carryoverInlineState = null;
   let targetEditState = null;
   let targetEditBusy = false;
   let planLoadSequence = 0;
@@ -47,11 +92,7 @@ if (page === 'today') {
 
   function renderPlanDate() {
     const date = dateInput.value;
-    const [year, month, day] = date.split('-');
-    const weekday = weekdayFormat.format(new Date(`${date}T12:00:00+08:00`));
-    $('#plan-date-caption').textContent = `${year}　${weekday}`;
-    $('#plan-date-label').textContent = `${Number(month)}月${Number(day)}日`;
-    dateButton.setAttribute('aria-label', `选择日期，当前 ${formatDateLabel(date)}`);
+    renderPlanDateButton(date);
     const moveFocus = date === todayIso() && document.activeElement === todayButton;
     todayButton.hidden = date === todayIso();
     if (moveFocus) dateButton.focus({ preventScroll: true });
@@ -69,6 +110,7 @@ if (page === 'today') {
     const checkinStage = $('#today-checkin-stage');
     const reviewStage = $('#today-review-stage');
     const showingReview = stage === 'review';
+    if (!showingReview) $('#morning-light').append($('#light-list'));
     checkinStage.classList.toggle('hidden', showingReview);
     reviewStage.classList.toggle('hidden', !showingReview);
     document.body.classList.toggle('today-list-stage', showingReview);
@@ -78,185 +120,6 @@ if (page === 'today') {
   }
 
   const taskById = id => currentPlan?.tasks.find(task => String(task.id) === String(id));
-
-  function closeCarryoverPopover() {
-    carryoverInlineState = null;
-    carryoverPopover?.classList.add('hidden');
-    carryoverPopover?.setAttribute('aria-hidden', 'true');
-    carryoverButton?.setAttribute('aria-expanded', 'false');
-  }
-
-  function toggleCarryoverPopover(forceOpen) {
-    if (!carryoverPopover || !carryoverButton) return;
-    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : carryoverPopover.classList.contains('hidden');
-    if (!shouldOpen) carryoverInlineState = null;
-    carryoverPopover.classList.toggle('hidden', !shouldOpen);
-    carryoverPopover.setAttribute('aria-hidden', String(!shouldOpen));
-    carryoverButton.setAttribute('aria-expanded', String(shouldOpen));
-  }
-
-  function renderCarryoverInlineEditor(item) {
-    if (!carryoverInlineState || Number(carryoverInlineState.id) !== Number(item.id)) return '';
-    if (carryoverInlineState.mode === 'reschedule') {
-      const today = todayIso();
-      const tomorrow = shiftDays(today, 1);
-      const sunday = upcomingSundayIso(today);
-      const defaultDate = carryoverInlineState.value || dateInput.value || today;
-      return `
-        <div class="carryover-inline-editor" data-inline-mode="reschedule">
-          <div class="carryover-quick-dates" role="group" aria-label="快捷重排日期">
-            <button type="button" class="ghost-button carryover-quick-date" data-date="${today}">今天</button>
-            <button type="button" class="ghost-button carryover-quick-date" data-date="${tomorrow}">明天</button>
-            <button type="button" class="ghost-button carryover-quick-date" data-date="${sunday}">本周日</button>
-          </div>
-          <label>指定日期<input type="date" class="carryover-date-input" value="${esc(defaultDate)}" required></label>
-          <div class="carryover-inline-actions">
-            <button type="button" class="ghost-button carryover-inline-cancel">取消</button>
-            <button type="button" class="primary carryover-inline-confirm">确认重排</button>
-          </div>
-        </div>
-      `;
-    }
-    if (carryoverInlineState.mode === 'split') {
-      return `
-        <div class="carryover-inline-editor" data-inline-mode="split">
-          <label>拆小后的任务名称<input type="text" class="carryover-split-input" maxlength="100" value="${esc(carryoverInlineState.value ?? item.title)}" placeholder="写一个今天能轻松起步的小步骤" required></label>
-          <div class="carryover-inline-actions">
-            <button type="button" class="ghost-button carryover-inline-cancel">取消</button>
-            <button type="button" class="primary carryover-inline-confirm">确认拆小</button>
-          </div>
-        </div>
-      `;
-    }
-    return '';
-  }
-
-  async function submitCarryoverResolution(id, payload) {
-    try {
-      await api(`/api/carryovers/${id}/resolve`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      carryoverInlineState = null;
-      await loadCarryovers();
-      if (payload.target_date === dateInput.value && currentPlan) {
-        await loadPlanForDate();
-      }
-      toggleCarryoverPopover(true);
-      toast('待审项已处理');
-    } catch (error) {
-      toast(error.message);
-    }
-  }
-
-  function renderCarryoverPopover() {
-    if (!carryoverList || !carryoverCount || !carryoverEmpty || !carryoverHint || !carryoverDot) return;
-    const hasItems = carryoverItems.length > 0;
-    carryoverCount.textContent = carryoverItems.length;
-    carryoverDot.classList.toggle('hidden', !hasItems);
-    carryoverEmpty.classList.toggle('hidden', hasItems);
-    carryoverHint.classList.toggle('hidden', !hasItems);
-    carryoverList.innerHTML = hasItems
-      ? carryoverItems.map(item => `
-        <div class="carryover" data-id="${Number(item.id)}">
-          <div>
-            <strong>${esc(item.title)}</strong>
-            <small>${Number(item.estimated_minutes)} 分钟　${esc(categoryMeta(item.category).title)}</small>
-          </div>
-          <div class="carryover-actions">
-            <button type="button" class="ghost-button" data-action="reschedule">重排</button>
-            <button type="button" class="ghost-button" data-action="split">拆小</button>
-            <button type="button" class="ghost-button" data-action="discard">放下</button>
-          </div>
-          ${renderCarryoverInlineEditor(item)}
-        </div>
-      `).join('')
-      : '';
-
-    $$('.carryover-actions button', carryoverPopover).forEach(button => {
-      button.onclick = async event => {
-        event.stopPropagation();
-        const card = button.closest('.carryover');
-        const id = Number(card.dataset.id);
-        const item = carryoverItems.find(entry => Number(entry.id) === id);
-        const action = button.dataset.action;
-        if (action === 'discard') {
-          await submitCarryoverResolution(id, { action: 'discard' });
-          return;
-        }
-        if (carryoverInlineState?.id === id && carryoverInlineState?.mode === action) {
-          carryoverInlineState = null;
-          renderCarryoverPopover();
-          return;
-        }
-        carryoverInlineState = {
-          id,
-          mode: action,
-          value: action === 'reschedule' ? dateInput.value : (item?.title || ''),
-        };
-        renderCarryoverPopover();
-        const input = $('.carryover-inline-editor input', $(`.carryover[data-id="${id}"]`, carryoverPopover));
-        input?.focus();
-        if (action === 'split') input?.select?.();
-      };
-    });
-
-    $$('.carryover-quick-date', carryoverPopover).forEach(button => {
-      button.onclick = event => {
-        event.stopPropagation();
-        const editor = button.closest('.carryover-inline-editor');
-        const input = $('.carryover-date-input', editor);
-        if (input) input.value = button.dataset.date;
-      };
-    });
-
-    $$('.carryover-inline-cancel', carryoverPopover).forEach(button => {
-      button.onclick = event => {
-        event.stopPropagation();
-        carryoverInlineState = null;
-        renderCarryoverPopover();
-      };
-    });
-
-    $$('.carryover-inline-confirm', carryoverPopover).forEach(button => {
-      button.onclick = async event => {
-        event.stopPropagation();
-        const card = button.closest('.carryover');
-        const id = Number(card.dataset.id);
-        const editor = button.closest('.carryover-inline-editor');
-        if (editor.dataset.inlineMode === 'reschedule') {
-          const targetDate = $('.carryover-date-input', editor)?.value;
-          if (!PlanUI.validDate(targetDate)) {
-            toast('请选择有效的重排日期');
-            return;
-          }
-          await submitCarryoverResolution(id, { action: 'reschedule', target_date: targetDate });
-          return;
-        }
-        const splitTitle = $('.carryover-split-input', editor)?.value?.trim();
-        if (!splitTitle) {
-          toast('请填写拆小后的任务名称');
-          $('.carryover-split-input', editor)?.focus();
-          return;
-        }
-        await submitCarryoverResolution(id, { action: 'split', split_title: splitTitle });
-      };
-    });
-  }
-
-  if (carryoverClose) {
-    carryoverClose.onclick = event => {
-      event.stopPropagation();
-      closeCarryoverPopover();
-      carryoverButton?.focus({ preventScroll: true });
-    };
-  }
-
-  document.addEventListener('click', event => {
-    if (!carryoverPopover || carryoverPopover.classList.contains('hidden')) return;
-    if (carryoverButton?.contains(event.target) || carryoverPopover.contains(event.target)) return;
-    closeCarryoverPopover();
-  });
 
   function draftTasksFromDom() {
     if (!currentPlan || currentPlan.status !== 'draft') return currentPlan?.tasks || [];
@@ -269,7 +132,7 @@ if (page === 'today') {
         estimated_minutes: Number($('.minutes-input', card)?.value ?? original.estimated_minutes),
         completion_criteria: $('.criteria-input', card)?.value ?? original.completion_criteria,
         sub_category: activeTab?.dataset.val || original.sub_category,
-        task_type: $('.task-type-input', card)?.value || original.task_type,
+        task_type: original.task_type,
         is_sub: Boolean(card.closest('#sub-route-list')),
       };
     });
@@ -292,11 +155,12 @@ if (page === 'today') {
       return;
     }
     summary.classList.remove('hidden');
-    const total = currentEstimatedMinutes();
+    const inputs=$$('#main-route-list .minutes-input');
+    const total = revisiting()?inputs.reduce((sum,n)=>sum+Number(n.value),0):currentEstimatedMinutes();
     summary.textContent = `计划合计 ${total} 分`;
     const display = $('#plan-total-display');
     if (display) display.innerHTML = `${total} <small>分钟</small>`;
-    $('#plan-main-count').textContent = `${currentPlan.tasks.filter(task => !task.is_sub).length} 项主要安排`;
+    $('#plan-main-count').textContent = `${revisiting()?inputs.filter(n=>Number(n.value)>0).length:currentPlan.tasks.filter(task => !task.is_sub).length} 项主要安排`;
   }
 
   function taskPayload() {
@@ -322,7 +186,7 @@ if (page === 'today') {
     } else {
       button.className = 'primary btn-submit';
       button.disabled = false;
-      button.textContent = dateInput.value === todayIso() ? '进入执行台' : '查看当日执行记录';
+      button.textContent = dateInput.value === todayIso() ? '开始执行' : '查看当日执行记录';
     }
   }
 
@@ -345,48 +209,27 @@ if (page === 'today') {
   }
 
   function renderTask(task, index, routeLength) {
-    const approved = currentPlan.status !== 'draft';
-    const isSub = Boolean(task.is_sub);
-    const zeroMinuteMain = approved && !isSub && Number(task.estimated_minutes) === 0;
-    const lead = !approved
-      ? ''
-      : isSub
-        ? '<span class="task-bullet">•</span>'
-        : zeroMinuteMain
-          ? '<span class="task-index" aria-hidden="true">—</span>'
-          : task.task_type === 'habit'
-            ? `<span class="task-index">${habitStatusLabel(task.habit_status)}</span>`
-            : `<input class="task-check" type="checkbox" ${task.completed ? 'checked' : ''} aria-label="完成任务">`;
-    let timeBlock;
-    if (!approved) {
-      timeBlock = isSub
-        ? '<span class="execution-locked">确认后记录实际时间</span>'
-        : `<label class="minutes-label"><input class="minutes-input" data-goal-category="${esc(task.category)}" aria-label="${esc(task.title)}目标分钟" type="number" min="0" max="720" step="15" value="${task.estimated_minutes}"> 分钟</label>`;
-    } else if (isSub) {
-      timeBlock = `<label class="actual-minutes-label">实际 <input class="actual-minutes-input" type="number" min="0" value="${task.actual_minutes || 0}"> 分钟</label>`;
-    } else if (zeroMinuteMain) {
-      timeBlock = `<span>目标 0 分钟</span><span>实际 ${task.actual_minutes || 0} 分　可在执行台开始</span>`;
-    } else {
-      timeBlock = `<span>计划 ${task.estimated_minutes} 分钟</span><span class="actual-minutes-readonly">有效 ${task.actual_minutes || 0} 分</span>`;
+    if(currentPlan.status!=='draft'){
+      const adjust=revisiting()&&!task.is_sub;
+      const value=adjust?`<label class="minutes-label"><input class="minutes-input" data-goal-category="${esc(task.category)}" aria-label="${esc(task.title)}目标分钟" type="number" min="0" max="720" required value="${task.estimated_minutes}"> 分钟</label>`:
+        `<span>计划 ${task.estimated_minutes} 分　有效 ${task.actual_minutes || 0} 分</span>`;
+      return `<article class="task-card task-archive-card task-text-only revision-row" data-task-id="${task.id}">
+        <div class="task-content"><h3 class="task-archive-title">${esc(task.title)}</h3><div class="task-meta task-paper-tags">${value}</div></div>
+        ${adjust?'<button type="button" class="clear-target" aria-label="取消安排 '+esc(task.title)+'">'+uiIcon('close')+'</button>':''}</article>`;
     }
-    const titleBlock = approved
-      ? `<h3 class="task-archive-title">${esc(task.title)}</h3>`
-      : `<input class="task-archive-title title-input" type="text" aria-label="${esc(task.title)}名称" value="${esc(task.title)}">`;
-    const criteriaBlock = isSub
-      ? ''
-      : approved
-        ? `<p class="task-archive-note">${esc(task.completion_criteria)}</p>`
-        : `<input class="task-archive-note criteria-input" type="text" value="${esc(task.completion_criteria)}" placeholder="完成标准">`;
+    const isSub=Boolean(task.is_sub);
+    const timeBlock=isSub?'<span class="execution-locked">确认后记录实际时间</span>':
+      `<label class="minutes-label"><input class="minutes-input" data-goal-category="${esc(task.category)}" aria-label="${esc(task.title)}目标分钟" type="number" min="0" max="720" step="15" value="${task.estimated_minutes}"> 分钟</label>`;
+    const titleBlock=`<input class="task-archive-title title-input" type="text" aria-label="${esc(task.title)}名称" value="${esc(task.title)}">`;
+    const criteriaBlock=isSub?'':`<input class="task-archive-note criteria-input" type="text" value="${esc(task.completion_criteria)}" placeholder="完成标准">`;
     const editor = `<dialog class="task-edit-dialog" aria-label="${esc(task.title)}设置">
       <div class="task-edit-heading"><h3>项目设置</h3><button type="button" class="ui-icon-button ui-icon-button-close task-edit-close" aria-label="完成并关闭" title="完成">${uiIcon('close')}</button></div>
       ${subCategoryTabs(task)}
-      ${approved ? `<span>${taskTypeLabel(task.task_type)}</span>` : `<label class="task-type-field">事项类型<select class="task-type-input">${taskTypeOptions(task.task_type)}</select></label>`}
       ${criteriaBlock}
       ${taskControls(task, index, routeLength)}
     </dialog>`;
-    return `<article class="task-card task-archive-card ${!approved ? 'task-text-only' : ''} ${isSub ? 'sub-route-task' : 'main-route-task'} ${task.completed ? 'completed' : ''}" data-task-id="${task.id}" data-category="${esc(task.category)}">
-      ${lead}
-      <div class="task-content"><div class="task-name-group"><div class="task-title-row">${titleBlock}</div><small class="task-kind-caption">${taskTypeLabel(task.task_type)}</small></div>
+    return `<article class="task-card task-archive-card task-text-only ${isSub ? 'sub-route-task' : 'main-route-task'} ${task.completed ? 'completed' : ''}" data-task-id="${task.id}" data-category="${esc(task.category)}">
+      <div class="task-content"><div class="task-name-group"><div class="task-title-row">${titleBlock}</div></div>
         <div class="task-meta task-paper-tags">${timeBlock}</div>
       </div>
       <button type="button" class="task-edit-open" aria-label="${esc(task.title)}设置" title="项目设置"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
@@ -416,12 +259,13 @@ if (page === 'today') {
     setTodayStage('review');
     $('#sub-route-details').open = true;
     selectPlanRoute('main');
+    syncMini();
+    $('#plan-back').hidden=!revisiting(plan);
     renderSubmitButton(plan);
     $('#draft-actions').classList.remove('hidden');
     $('#save-draft').classList.toggle('hidden', plan.status !== 'draft');
     $('#approve-plan').classList.toggle('hidden', plan.status !== 'draft');
     $('#degraded-notice').classList.toggle('hidden', !plan.degraded_reason);
-    $('#method-list').innerHTML = plan.methods.map(method => `<li>${esc(method)}</li>`).join('');
 
     const mainTasks = plan.tasks.filter(task => !task.is_sub);
     const subTasks = plan.tasks.filter(task => task.is_sub);
@@ -437,6 +281,8 @@ if (page === 'today') {
   function selectPlanRoute(route) {
     const previous = $('#plan-section').dataset.route;
     $('#plan-section').dataset.route = route;
+    $('#plan-light').hidden = route !== 'light';
+    if (route === 'light') $('#plan-light').append($('#light-list'));
     $$('.plan-route-tab').forEach(button => {
       const selected = button.dataset.route === route;
       button.classList.toggle('active', selected);
@@ -530,12 +376,7 @@ if (page === 'today') {
   }
 
   function bindTaskEvents() {
-    bindGoalSuggestions($$('#plan-section .minutes-input'));
-    $$('.task-type-input').forEach(input => {
-      input.onchange = () => {
-        $('.task-kind-caption', input.closest('.task-card')).textContent = taskTypeLabel(input.value);
-      };
-    });
+    if(!revisiting())bindGoalSuggestions($$('#plan-section .minutes-input'));
     $$('.task-edit-dialog').forEach(dialog => bindDialogBackdropClose(dialog));
     $$('.task-edit-open').forEach(button => {
       button.onclick = () => $('.task-edit-dialog', button.closest('.task-card')).showModal();
@@ -590,48 +431,12 @@ if (page === 'today') {
         renderPlan(currentPlan);
       };
     });
+    $$('.clear-target').forEach(b=>b.onclick=()=>{
+      const input=$('.minutes-input',b.closest('.task-card'));
+      input.value=0;updateTimeSummary();input.focus();
+    });
     $$('.minutes-input').forEach(input => { input.oninput = () => updateTimeSummary(); });
 
-    $$('.task-check').forEach(checkbox => {
-      checkbox.onchange = async () => {
-        const card = checkbox.closest('.task-card');
-        try {
-          const updated = await api(`/api/tasks/${card.dataset.taskId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ completed: checkbox.checked }),
-          });
-          card.classList.toggle('completed', updated.completed);
-          const actualInput = $('.actual-minutes-input', card);
-          if (actualInput) actualInput.value = updated.actual_minutes || 0;
-          Object.assign(taskById(card.dataset.taskId), updated);
-          invalidateCalendarMonth(dateInput.value);
-          markPlanDirtyAfterSubmission();
-        } catch (error) {
-          checkbox.checked = !checkbox.checked;
-          toast(error.message);
-        }
-      };
-    });
-
-    $$('.actual-minutes-input').forEach(input => {
-      input.onchange = async () => {
-        const card = input.closest('.task-card');
-        try {
-          const updated = await api(`/api/tasks/${card.dataset.taskId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ actual_minutes: Number(input.value) }),
-          });
-          card.classList.toggle('completed', updated.completed);
-          const checkbox = $('.task-check', card);
-          if (checkbox) checkbox.checked = updated.completed;
-          Object.assign(taskById(card.dataset.taskId), updated);
-          invalidateCalendarMonth(dateInput.value);
-          markPlanDirtyAfterSubmission();
-        } catch (error) {
-          toast(error.message);
-        }
-      };
-    });
   }
 
   let targetHistory = {};
@@ -662,7 +467,7 @@ if (page === 'today') {
     goalSuggestionPanel.style.maxHeight = `${Math.max(80, Math.min(260, height - 24))}px`;
     const panelHeight = goalSuggestionPanel.getBoundingClientRect().height;
     goalSuggestionPanel.style.left = `${Math.max(left + 12, Math.min(box.left, left + width - goalSuggestionPanel.offsetWidth - 12))}px`;
-    const submit = $('#checkin-form [type=submit]')?.getBoundingClientRect();
+    const submit = $(goalSuggestionInput.closest('#plan-section') ? '#approve-plan' : '#checkin-form [type=submit]')?.getBoundingClientRect();
     const coversSubmit = submit && box.bottom + 6 < submit.bottom && box.bottom + panelHeight + 6 > submit.top;
     goalSuggestionPanel.style.top = `${box.bottom + panelHeight + 8 <= top + height - 12 && !coversSubmit ? box.bottom + 6 : Math.max(top + 12, box.top - panelHeight - 6)}px`;
   }
@@ -789,8 +594,7 @@ if (page === 'today') {
   }
 
   function renderMorningTargets(tasks = null) {
-    const fields = tasks || (settings.main_project_categories || ['math', 'english', 'computer', 'rehab'])
-      .filter(category => category !== 'rehab' || settings.rehab_enabled)
+    const fields = tasks || (settings.main_project_categories || [])
       .map(category => ({
         category,
         title: categoryMeta(category).title,
@@ -822,7 +626,7 @@ if (page === 'today') {
     targetEditBusy = busy;
     $('#checkin-form').setAttribute('aria-busy', String(busy));
     $$('#checkin-form input, #checkin-form select, #checkin-form button').forEach(node => { node.disabled = busy; });
-    [dateButton, todayButton, $('#reset-day'), $('#restore-reset'), carryoverButton].forEach(node => {
+    [dateButton, todayButton, $('#reset-day'), $('#restore-reset')].forEach(node => {
       if (node) node.disabled = busy;
     });
   }
@@ -860,10 +664,6 @@ if (page === 'today') {
     window.PlanUI?.enter($('#today-review-stage'));
   };
 
-  async function loadCarryovers() {
-    carryoverItems = await api('/api/carryovers');
-    renderCarryoverPopover();
-  }
 
   async function loadPlanForDate() {
     const date = dateInput.value;
@@ -871,27 +671,29 @@ if (page === 'today') {
     void hubSchedule?.load(date);
     renderPlanDate();
     PlanUI.setDate(date);
-    history.replaceState(null, '', `/?date=${encodeURIComponent(date)}`);
+    Light.load(date);
+    $('#plan-back').hidden=true;
+    history.replaceState({fromExecution:fromExecution||history.state?.fromExecution}, '', `/?date=${encodeURIComponent(date)}`);
     refreshResetRecovery(null);
     loadTargetHistory();
     cancelSwap();
     targetEditState = null;
     configureTargetForm(false);
     renderMorningTargets();
+    resetTimer();
     currentPlan = null;
     setTodayStage('checkin');
     $('#time-summary').classList.add('hidden');
     updateTimeSummary();
     try {
       const plan = await api(`/api/daily-plans/${date}`);
-      if (sequence === planLoadSequence) renderPlan(plan);
+      if (sequence === planLoadSequence) { renderPlan(plan); if (Light.direct) selectPlanRoute('light'); }
     } catch (error) {
       if (sequence === planLoadSequence && error.status !== 404) toast(error.message);
     }
     if (sequence !== planLoadSequence) return;
     await refreshResetRecovery(date, async () => {
       if (date === dateInput.value) await loadPlanForDate();
-      await loadCarryovers();
     });
   }
 
@@ -911,17 +713,12 @@ if (page === 'today') {
       if (!result) return;
       invalidateCalendarMonth(date);
       if (date === dateInput.value) await loadPlanForDate();
-      await loadCarryovers();
       toast(result.message);
     } catch (error) {
       toast(error.message);
     }
   };
 
-  carryoverButton.onclick = event => {
-    event.stopPropagation();
-    toggleCarryoverPopover();
-  };
 
   $('#checkin-form').onsubmit = async event => {
     event.preventDefault();
@@ -951,7 +748,6 @@ if (page === 'today') {
       invalidateCalendarMonth(dateInput.value);
       renderPlan(plan);
       void hubSchedule?.load(dateInput.value);
-      await loadCarryovers();
     } catch (error) {
       toast(error.message);
     } finally {
@@ -991,16 +787,63 @@ if (page === 'today') {
   };
 
   $('#adjust-checkin').onclick = beginTargetEdit;
-  $('#open-execution-desk').onclick = () => {
-    window.location.href = `/execute?date=${encodeURIComponent(dateInput.value)}`;
+  function leavePlan(){
+    if(history.state?.fromExecution&&history.length>1&&revisiting())history.back();
+    else location.replace('/execute?date='+encodeURIComponent(dateInput.value));
+  }
+  $('#plan-back').onclick=leavePlan;
+  const conflict=$('#goal-conflict');
+  bindDialogBackdropClose(conflict);
+  $('.ui-icon-button-close',conflict).onclick=()=>conflict.close('');
+  function resolveConflict(task,change,detail){
+    $('#conflict-title').textContent=task.title+(detail.segment?'正在计时':'的目标已更新');
+    $('p',conflict).textContent=detail.segment?'取消目标会移入今日未安排，计时继续，记录保留。':'另一处修改了同一目标，已记录的时间会保留。';
+    $('[value=latest]',conflict).textContent='保留最新目标　'+detail.current+' 分钟';
+    $('[value=mine]',conflict).textContent=detail.segment?'取消目标并继续计时':'使用我的修改　'+change.minutes+' 分钟';
+    conflict.returnValue='';
+    return new Promise(resolve=>{
+      conflict.onclose=()=>resolve(conflict.returnValue);
+      $$('.paper-line',conflict).forEach(b=>b.onclick=()=>conflict.close(b.value));
+      conflict.showModal();
+    });
+  }
+  $('#open-execution-desk').onclick=async event=>{
+    if(!revisiting())return leavePlan();
+    if(stopMini.disabled)return toast('正在停止计时，请稍候');
+    const changes=[];
+    for(const input of $$('#main-route-list .minutes-input')){
+      if(!input.validity.valid){selectPlanRoute('main');input.reportValidity();return;}
+      const id=Number(input.closest('.task-card').dataset.taskId),previous=taskById(id).estimated_minutes;
+      if(input.valueAsNumber!==previous)changes.push({id,previous,minutes:input.valueAsNumber});
+    }
+    const plan=currentPlan;
+    const button=event.currentTarget;
+    button.disabled=true;
+    mini.inert=true;
+    $('#today-review-stage').inert=true;
+    $('#today-page-header').inert=true;
+    try{
+      while(changes.length){
+        try{
+          await api('/api/daily-plans/'+plan.date+'/goals',{method:'PATCH',body:JSON.stringify({plan_id:plan.id,changes})});
+          invalidateCalendarMonth(plan.date);
+          break;
+        }catch(error){
+          const detail=error.conflict,change=changes.find(c=>c.id===detail?.id);
+          if(!change||currentPlan!==plan)throw error;
+          const answer=await resolveConflict(taskById(change.id),change,detail);
+          if(!answer||currentPlan!==plan)return;
+          if(answer==='latest')changes.splice(changes.indexOf(change),1);
+          else {change.previous=detail.current;change.retain_segment=detail.segment;}
+        }
+      }
+      if(currentPlan===plan)leavePlan();
+    }catch(e){toast(e.message);}
+    finally{button.disabled=false;mini.inert=false;$('#today-review-stage').inert=false;$('#today-page-header').inert=false;}
   };
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       cancelSwap();
-      if (carryoverPopover && !carryoverPopover.classList.contains('hidden')) {
-        closeCarryoverPopover();
-        carryoverButton?.focus({ preventScroll: true });
-      }
     }
   });
 
@@ -1010,8 +853,9 @@ if (page === 'today') {
       $('#morning-energy-field').hidden = !settings.show_energy_selector;
       $('#morning-day-type-field').hidden = !settings.show_day_type_selector;
       bindSharedCalendarTrigger(dateButton, () => dateInput.value, selectPlanDate, '选择计划日期');
-      todayButton.onclick = () => selectPlanDate(todayIso());
-      await Promise.all([loadCarryovers(), loadPlanForDate()]);
+      dateButton.disabled = false;
+      todayButton.onclick = () => location.assign('/return-today');
+      await loadPlanForDate();
     })
     .catch(error => toast(error.message));
 }

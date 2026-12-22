@@ -18,7 +18,7 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw Err
   const task=draft.tasks[0];
   const record=(start,end,segment_kind='effective',label_id=null)=>api(`daily-execution/${day}/segments`,'POST',{task_id:task.id,segment_kind,label_id,started_at:`${day}T${start}`,ended_at:`${day}T${end}`});
   await record('09:00:00','09:10:00','counted_label','counted_game');
-  assert.equal((await api(`daily-execution/${day}`)).tasks[0].completed,false);
+  assert.equal((await api(`daily-execution/${day}`)).tasks[0].completed,true);
   await record('09:10:00','09:20:00');
   assert.equal((await api(`daily-execution/${day}`)).tasks[0].completed,true);
   await api('daily-reviews','POST',{date:day,effective_method:'保留的复盘正文',tomorrow_focus:'恢复后继续'});
@@ -31,7 +31,7 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw Err
   await old.click();await page.waitForURL('**/?date='+day);
   await page.locator('.primary-nav [data-nav=review]').click();await ready();
   assert.equal(await page.locator('#daily-main-actual').innerText(),'实际 10 分');
-  await page.locator('.primary-nav [data-nav=today]').click();await page.locator('#open-execution-desk').waitFor();
+  await page.locator('#review-plan-link').click();await page.locator('#open-execution-desk').waitFor();
   await page.locator('#reset-day').click();
   assert.match(await page.locator('#confirm-message').innerText(),/分钟录入.*自动保存快照/);
   await page.locator('#confirm-cancel').click();assert.equal((await api(`daily-execution/${day}`)).segments.length,2);
@@ -56,7 +56,7 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw Err
   assert.equal(await page.locator('#restore-reset').isHidden(),true);
 
   // 已有新数据时不会覆盖，也不会吞掉快照。
-  await page.goto(base);
+  await page.goto(base+'/?date=2026-10-14');
   await page.locator('#plan-date-button').click();
   await page.locator(`.calendar-day[data-date="${day}"]`).click();
   await page.waitForFunction(()=>document.querySelector('#plan-date').value==='2026-10-12');

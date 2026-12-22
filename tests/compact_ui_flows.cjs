@@ -28,13 +28,13 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
         await page.goto(`${baseUrl}${path}`);
         if (path.startsWith('/?')) {
           await page.locator('#plan-section').waitFor();
-          const controls = page.locator('#plan-date-button,#reset-day,#carryover-button');
-          assert.equal(await controls.count(),3);
+          const controls = page.locator('#plan-date-button,#reset-day');
+          assert.equal(await controls.count(),2);
           assert(await page.locator('#plan-jump-today').isHidden(),'查看今天时收起回到今天');
           const bounds = await Promise.all((await controls.all()).map(button=>button.boundingBox()));
           assert(bounds.every(box=>box.width>=44&&box.height>=44),'计划栏控件保留44px触控区');
-          const [dateBox,inboxBox,resetBox]=bounds;
-          assert(dateBox.y+dateBox.height<=resetBox.y&&inboxBox.y+inboxBox.height<=resetBox.y,'日期与待审池在上一行，日期操作单独一行');
+          const [dateBox,resetBox]=bounds;
+          assert(dateBox.y+dateBox.height<=resetBox.y,'日期在上一行，日期操作单独一行');
           const sheet=await page.locator('#plan-section').boundingBox();
           assert(sheet.y-resetBox.y-resetBox.height>=20,'清单与日期操作之间留有阅读空隙');
           assert.equal(await page.locator('.plan-day-actions #reset-day').innerText(),'重置');
@@ -48,9 +48,15 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
           await page.locator('#calendar-close').tap();
           if (size.width===390) await page.screenshot({path:'/tmp/daily-plan-toolbar-390.png'});
         } else {
-          assert.equal(await page.locator('#calendar-modal,#reset-day,#plan-jump-today,.hero').count(),0);
-          if (path.startsWith('/execute')) await page.locator('#execute-panel').waitFor();
-          else {
+          assert.equal(await page.locator('#reset-day,#plan-jump-today,.hero').count(),0);
+          if (path.startsWith('/execute')) {
+            await page.locator('#execute-panel').waitFor();
+            await page.locator('#plan-date-button').tap();
+            await page.locator('.calendar-day.is-selected').waitFor();
+            assert(await page.locator('.calendar-dialog').evaluate(n=>n.scrollWidth<=n.clientWidth));
+            await page.locator('#calendar-close').tap();
+          } else {
+            assert.equal(await page.locator('#calendar-modal').count(),0);
             await page.waitForFunction(()=>document.querySelector('#review-workspace-content').getAttribute('aria-busy')==='false');
             assert.equal(await page.locator('.review-week-step.is-active').getAttribute('data-scope'),path==='/weekly'?'weekly':'daily');
             if (size.width===390&&path==='/review') await page.screenshot({path:'/tmp/daily-plan-review-toolbar-390.png'});
@@ -66,9 +72,8 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
       assert(!(await card.locator('.effective-label-button').first().isVisible()));
       assert(await card.locator('.task-start-button').isVisible());
       await card.locator('h3').tap();
-      await card.locator('.execute-task-type').selectOption('todo');
-      await page.waitForFunction(() => document.querySelector('.execution-task-details:not([hidden]) .execute-task-type')?.value === 'todo');
-      assert(await card.locator('.effective-label-button').first().isVisible(), '设置保存后展开状态丢失');
+      assert.equal(await card.locator('.execute-task-type').count(),0);
+      assert(await card.locator('.effective-label-button').first().isVisible(), '点标题展开管理区');
       await page.locator('#execution-complete-tab').tap();await page.locator('#execution-courses-tab').tap();
       await card.locator('h3').tap();
       assert(await card.locator('.effective-label-button').first().isVisible(), '点击卡片应展开管理区');
@@ -119,6 +124,7 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
     }
     // 在计划页确认重置，再到复盘核对结果。
     await page.locator('.primary-nav [data-nav=today]').tap();
+    await page.locator('.day-line a').click();
     await page.locator('#open-execution-desk').waitFor();
     await page.locator('#reset-day').tap();
     await page.locator('#confirm-accept').tap();

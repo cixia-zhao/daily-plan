@@ -289,7 +289,7 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
                     (task["id"],),
                 ).fetchone()
                 label_id, label_name = (last["label_id"], last["label_name"]) if last else (None, None)
-            if is_vocabulary_word_segment(task["category"], label_id, kind) and list_duration_records(connection, day):
+            if is_vocabulary_word_segment(task["category"], label_id, kind) and any(x["source"]!="check" for x in list_duration_records(connection, day)):
                 raise HTTPException(409, "当天已有背单词分钟记录，请先核对重复来源后再修正")
             continued = dict(original) | {
                 "task_id": task["id"],
@@ -775,7 +775,7 @@ def update_vocabulary_record(plan_date: date, record_id: int, payload: DurationR
     with db_session(request) as connection:
         begin_immediate(connection)
         plan = ensure_recordable_plan(connection, day)
-        if not any(row["id"] == record_id for row in list_duration_records(connection, day)):
+        if not any(row["id"] == record_id and row["source"]!="check" for row in list_duration_records(connection, day)):
             raise HTTPException(404, "时长记录不存在")
         apply_vocabulary_choice(connection, day, payload.duplicate_choice)
         connection.execute("UPDATE task_duration_records SET minutes=? WHERE id=?", (payload.minutes, record_id))
@@ -790,7 +790,7 @@ def delete_vocabulary_record(plan_date: date, record_id: int, request: Request):
     with db_session(request) as connection:
         begin_immediate(connection)
         plan = ensure_recordable_plan(connection, day)
-        if not any(row["id"] == record_id for row in list_duration_records(connection, day)):
+        if not any(row["id"] == record_id and row["source"]!="check" for row in list_duration_records(connection, day)):
             raise HTTPException(404, "时长记录不存在")
         connection.execute("DELETE FROM task_duration_records WHERE id=?", (record_id,))
         connection.execute("UPDATE plans SET status='approved' WHERE id=?", (plan["id"],))

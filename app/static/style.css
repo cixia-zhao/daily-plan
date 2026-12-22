@@ -961,3 +961,40 @@ body[data-page=execute] { scroll-padding-top: var(--execution-scroll-offset, 250
   .main-project-row { grid-template-columns: minmax(0, 1fr) 92px; }
   .main-project-actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
+
+/* 计划与执行共用的日期入口 */
+.plan-toolbar .plan-tool{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  min-width:44px;
+  min-height:44px;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:var(--ink);
+  font-family:var(--font-serif);
+  font-size:15px;
+  font-weight:500;
+  line-height:1.3;
+  text-align:left;
+}
+.plan-toolbar .plan-tool:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.plan-toolbar .plan-tool:active:not(:disabled){color:var(--accent-strong)}
+.plan-toolbar .ui-icon{width:17px;height:17px}
+#plan-date-button{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.plan-date-caption{color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.plan-date-display{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;font-size:32px;line-height:1.2}
+.plan-date-display .ui-icon{color:var(--muted)}
+@media(max-width:759px){.plan-date-display{font-size:30px}}
+.calendar-modal{grid-template-columns:minmax(0,1fr)}
+.calendar-dialog{min-width:0}
+.calendar-grid,.calendar-weekdays{grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-day{min-width:0;width:100%;aspect-ratio:1}
+@media(max-width:405px){
+  .calendar-modal{padding-inline:clamp(4px,calc((100vw - 320px)/4),16px)}
+  .calendar-dialog{padding-inline:clamp(1px,calc((100vw - 336px)/4),12px)}
+  .calendar-grid,.calendar-weekdays{column-gap:clamp(0px,calc((100vw - 340px)/16),4px)}
+}
+@media(max-width:359px){.calendar-header,.calendar-header-actions{gap:0}.calendar-title{font-size:17px}}

@@ -20,7 +20,7 @@ def test_recent_targets_separate_categories_deduplicate_and_cap(tmp_path):
     result=result.json()['categories']
     assert result['math']==[135,240,90,180]
     assert result['english']==[21,22,23,24]
-    assert result['rehab']==[0]
+    assert 'rehab' not in result
 
 
 def test_future_selected_and_subroute_not_used_and_read_does_not_write(tmp_path):

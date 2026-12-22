@@ -1,0 +1,65 @@
+<!doctype html><meta charset=utf-8><style>
+*{box-sizing:border-box}body{margin:0;background:#e8e2d7;color:#29251f;font:15px/1.5 "Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums;display:flex;gap:18px;padding:18px}main{width:390px;height:844px;background:#f4f1e9;border-radius:20px;position:relative;overflow:hidden;padding:14px 16px}h1,h2,h3,.nums{font:500 22px "Noto Serif CJK SC",serif;margin:0}h3{font-size:18px}.row,header,nav,.tabs,footer,.seg,.heading{display:flex;align-items:center;gap:12px}header{justify-content:space-between;height:46px}small,.mut{font-size:13px;color:#736b60}.red{color:#a25841}svg{width:20px;height:20px;vertical-align:middle;stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:1.65}.tabs{gap:26px;border-bottom:1px solid #d8d0c3;margin:0 0 14px;font-size:14px;color:#736b60}.tabs div{line-height:46px}.tabs .active{color:#29251f;box-shadow:0 2px #ac624a}article,.modal{background:#fffdf8;border:1px solid #ded6ca;border-radius:15px;padding:0 16px}.row{min-height:56px;border-bottom:1px solid #e4dbce}.push{margin-left:auto}.heading{height:58px;justify-content:space-between}.heading+h3{margin-top:2px}.box{display:grid;place-items:center;width:19px;height:19px;border:1.3px solid #998d7c;border-radius:5px}.box.done{background:#ac624a;color:#fffdf8;border:none}.box svg{width:15px}.group{margin:16px 0 2px}.row:last-child{border:0}.time{font-size:14px;color:#736b60}.mini{position:absolute;left:12px;right:12px;bottom:82px;padding:8px 12px 8px 17px;background:#fffdf8;border:1px solid #d8d0c3;border-radius:14px;display:flex;align-items:center;gap:16px;box-shadow:0 5px 17px #3727190e}.stop{color:white;background:#29251f;padding:11px 16px;border-radius:9px;font-size:14px}footer{position:absolute;bottom:8px;left:10px;right:10px;border:1px solid #d8d0c3;border-radius:17px;background:#fffdf8;justify-content:space-around;padding:7px 0;font-size:12px;box-shadow:0 4px 10px #3727190c}footer div{display:grid;justify-items:center;gap:2px}.mask{position:absolute;inset:0;background:rgba(41,35,28,.28);display:grid;place-items:center}.modal{width:364px;padding:10px 18px 18px;border-radius:16px}.seg{padding:4px;background:#ede7dc;border-radius:12px;gap:0;margin-bottom:18px}.seg span{flex:1;line-height:40px;text-align:center;color:#736b60}.seg .sel{background:#fffdf8;border-radius:9px;color:#29251f;box-shadow:0 1px 3px #37271918}.field{border:1px solid #d8d0c3;border-radius:9px;line-height:46px;padding:0 12px;font-size:16px;margin:6px 0 8px}.save{background:#29251f;color:#fffdf8;line-height:48px;border-radius:10px;text-align:center;margin-top:14px}.toggle{width:42px;height:25px;border-radius:24px;background:#ac624a;padding:3px}.toggle:after{content:'';display:block;width:19px;height:19px;background:white;border-radius:50%;margin-left:auto}.modal .row{min-height:54px}.info{margin-left:6px;color:#736b60}.info svg{width:17px;height:17px}.sub{font-size:12px;color:#736b60;margin-top:2px}.day{display:flex;justify-content:space-between;align-items:center;height:50px}.day span{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;font-size:14px}.day .sel{background:#ac624a;color:#fffdf8}
+</style><meta name="viewport" content="width=device-width,initial-scale=1"><title>今日航线　核对与超额预览</title>
+<style>
+*{-webkit-tap-highlight-color:transparent}body{padding:20px 12px;display:block;background:#f4f1e9;font-size:15px;min-height:100vh}
+.wrap{margin:auto;display:grid;gap:22px;grid-template-columns:repeat(2,minmax(0,1fr));max-width:840px;align-items:start}
+article{padding:16px 18px 20px;border-radius:16px;position:relative}
+button,input{font:inherit;color:inherit;min-width:0;border:none;background:none;font-variant-numeric:tabular-nums}button{cursor:pointer;min-height:44px;padding:0;min-width:44px}
+button:focus-visible,input:focus-visible{outline:2px solid #ac624a;outline-offset:1px}
+.heading{height:46px}.heading h2{font-size:21px}.row{gap:6px;min-height:50px}.row small{font-size:12px}.save{width:100%;margin:16px 0 4px}.line{display:flex;align-items:center;gap:7px}.line label{font-size:14px}.info{margin:0 -8px}.info svg{width:18px;height:18px}.entry{border:1px solid #d8d0c3;display:flex;align-items:center;border-radius:12px;padding:5px 5px 5px 11px;min-height:58px}.entry input{font-size:16px;flex:1;width:40px}.add{display:grid;place-items:center}.add span{display:grid;place-items:center;background:#efe7da;border-radius:50%;width:38px;height:38px;font-size:14px}.add:active span{background:#e5ceba}.times{display:flex;gap:12px}.times label{flex:1;min-width:0;color:#736b60;font-size:13px}.times input{color:#29251f;margin-top:5px;border:1px solid #d8d0c3;border-radius:9px;font-size:16px;display:block;padding:8px;width:100%;height:46px}.tiphost{position:relative;display:flex}.tip{position:absolute;width:min(250px,75vw);background:#fffdf8;box-shadow:0 4px 15px #40250b22;bottom:100%;left:-104px;z-index:5;padding:12px;border:1px solid #d8d0c3;border-radius:12px;font-size:13px;line-height:1.75}
+[hidden]{display:none!important}#warn{color:#9a493c;font-size:13px}.timebar{position:relative;width:100%;padding-right:48px;margin:9px 0 14px;height:56px}.rail,.rail i{position:absolute;height:11px;bottom:5px;left:0;border-radius:3px;overflow:hidden}.rail{right:48px;background:#eee9df}.rail i{bottom:0;border-radius:0;transition:width .32s ease}.total{background:#dab39e}.eff{background:#ac624a}.gold{background:#b67a1a}.running .gold:after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 15%,#ffe6a57a 52%,transparent 85%);animation:sheen 6s ease-in-out infinite}@keyframes sheen{0%{transform:translateX(-100%)}21%,100%{transform:translateX(100%)}}
+#num{font:500 19px "Noto Serif CJK SC",serif;position:absolute;inset:3px 48px auto 0}#num em{color:#996010;position:absolute;margin-left:5px;font-style:normal}#plan{position:absolute;right:0;bottom:1px;font-size:13px}#hint{position:absolute;left:0;right:0;bottom:23px;background:#29251f;color:white;font-size:13px;line-height:36px;border-radius:8px}#bar:not(:hover):not(:focus) #hint{display:none}
+.flash .rail{animation:light .4s ease-out}@keyframes light{50%{filter:brightness(1.19)}}.presets{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0 0}.presets button{border:1px solid #d8d0c3;padding:0 12px;border-radius:10px;font-size:14px}.presets button[aria-pressed=true]{color:#995039;background:#f0e2d8;border-color:transparent}h1{font-size:24px}.top{max-width:840px;margin:0 auto 18px}.top small{display:block;margin-top:5px}#checked{accent-color:#ac624a;width:19px;height:19px;margin:0 9px 0 0}#result{color:#995039;margin-top:12px;font-size:14px}.ex{font-size:14px;margin:10px 0 0;color:#736b60}.cross{display:none}.focus .cross{display:block}.focus{background:#c9c5bc;min-height:100vh;display:grid;place-items:center;padding:12px}.focus .wrap{display:block;width:min(366px,100%)}.focus .top,.focus #demo{display:none}
+@media(max-width:700px){.wrap{grid-template-columns:minmax(0,1fr);max-width:416px}.top{max-width:416px}article{padding:12px 14px 16px}}
+@media(prefers-reduced-motion:reduce){*,*:after{animation:none!important;transition:none!important}}
+</style><div class=top><h1>航线与完成核对</h1><small>独立样例　仅在当前页面试用，刷新即重置</small></div><div class=wrap>
+<article id=demo><div class=heading><h2>算法</h2><button class=red id=pause>暂停演示</button></div>
+<button id=bar class="timebar running"><span id=num></span><span class=rail><i class=total></i><i class=eff></i><i class=gold></i></span><span id=plan></span><span id=hint></span></button><div class=row><span id=state></span><small class=push>计划 90 分</small></div>
+<div class=presets><button data-t="65,54">进行中</button><button data-t="90,76">刚达标</button><button data-t="118,87">总计超额</button><button data-t="118,96">完美完成</button><button data-t="65,54,1">手动完成</button></div></article>
+<article id=review><div class=heading><h2>核对完成情况</h2><button class=cross aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div><div class=row>数学<small class=push>总计 84 分　计划 160 分</small></div>
+<label class=row><input id=checked type=checkbox checked>标记完成</label>
+<div class=line><label for=minutes>补记有效时间</label><div class=tiphost><button class=info aria-label="补记说明" aria-describedby=tip><svg viewBox="0 0 24 24"><path d="M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12M12 11V17M12 7V7.5"/></svg></button><div id=tip role=tooltip class=tip hidden>留空只标记完成。只填分钟时，增加有效时长，不推算时间段。添加起止时间后只记一次。</div></div></div>
+<div class=entry><input type=text inputmode=numeric id=minutes placeholder="新增分钟"><small>分　</small><button class=add data-n=15 aria-label="增加15分钟"><span>+15</span></button><button class=add data-n=60 aria-label="增加60分钟"><span>+60</span></button></div>
+<button id=toggle class=red aria-expanded=false>＋ 添加起止时间</button>
+<div id=range class=times hidden><label>开始<input id=begin type=time></label><label>结束<input id=end type=time></label></div><div id=warn role=alert></div>
+<button id=save class=save>保存</button><div id=result role=status hidden></div>
+<button class=row id=done style="width:100%;font-size:14px">已达标<small class=push>2 项　<svg viewBox="0 0 24 24"><path d="M6 9L12 15L18 9"/></svg></small></button><div hidden id=more class=ex>英语　45 分　　 算法　108 分</div>
+</article></div><script>
+const $=q=>document.querySelector(q),bar=$('#bar'),m=$('#minutes'),a=$('#begin'),b=$('#end'),range=$('#range'),tip=$('#tip'),help=$('.info'),warn=$('#warn'),res=$('#result');
+function draw(btn){
+const [s,e,manual]=btn.dataset.t.split(',').map(Number);
+for(const x of document.querySelectorAll('[data-t]'))x.setAttribute('aria-pressed',String(x===btn));
+for(const [key,val] of [['total',s],['eff',e],['gold',s-90]])$('.'+key).style.width=Math.min(100,Math.max(0,val/90*100))+'%';
+$('#num').innerHTML=s+' 分'+(e>90?'<em>✓</em>':'');$('#plan').textContent=s<90?'90 分':'';
+$('#hint').textContent='有效 '+e+' 分　总计 '+s+' 分　计划 90 分';
+$('#state').textContent=manual?'✓　手动完成':e>90?'完美完成':s===90?'已达标':s>90?'已超出 '+(s-90)+' 分':'还差 '+(90-s)+' 分';
+bar.classList.remove('flash');void bar.offsetWidth;if(s===90)bar.classList.add('flash')
+}
+for(const btn of document.querySelectorAll('[data-t]'))btn.onclick=()=>draw(btn);
+draw($('[data-t="118,96"]'));
+$('#pause').onclick=e=>e.currentTarget.textContent=bar.classList.toggle('running')?'暂停演示':'继续演示';
+const show=on=>{tip.hidden=!on;help.setAttribute('aria-expanded',String(on))};
+let touch=false;$('.tiphost').onpointerenter=e=>{if(e.pointerType==='mouse')show(true)};
+$('.tiphost').onpointerleave=e=>{if(e.pointerType==='mouse')show(false)};
+help.onpointerdown=e=>touch=e.pointerType==='touch';help.onfocus=()=>{if(!touch)show(true)};help.onblur=()=>show(false);
+help.onclick=()=>{show(touch?tip.hidden:true);touch=false};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.tiphost'))show(false)});
+document.onkeydown=e=>{if(e.key==='Escape')show(false)};
+const mins=x=>x.valueAsNumber/60000,fmt=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+function sync(src){
+warn.textContent='';res.hidden=true;
+if(!range.hidden&&a.value&&src==='end'&&b.value){if(mins(b)<=mins(a)){warn.textContent='结束时间应晚于开始时间。';return}m.value=mins(b)-mins(a);return}
+if(m.value&&(!/^[0-9]+$/.test(m.value)||+m.value<1||+m.value>1440)){warn.textContent='请填写 1 至 1440 的整数分钟。';return}
+if(range.hidden)return;
+if(a.value&&m.value){const n=mins(a)+Number(m.value);if(n>=1440){b.value='';warn.textContent='请将结束时间设在当天内。'}else b.value=fmt(n)}
+else if(!m.value&&a.value&&b.value&&src==='begin')sync('end');
+else if(src==='min')b.value=''
+}
+m.oninput=()=>sync('min');a.oninput=()=>sync('begin');b.oninput=()=>sync('end');
+for(const x of document.querySelectorAll('.add'))x.onclick=()=>{if(m.value&&!/^\d+$/.test(m.value))return;m.value=Number(m.value)+Number(x.dataset.n);sync('min')};
+$('#toggle').onclick=e=>{range.hidden=!range.hidden;e.currentTarget.textContent=range.hidden?'＋ 添加起止时间':'移除起止时间';e.currentTarget.setAttribute('aria-expanded',String(!range.hidden));sync('min')};
+$('#save').onclick=()=>{sync('end');if(warn.textContent)return;if(!range.hidden&&(!a.value||!b.value)){warn.textContent='请填写完整的起止时间，或移除时间段。';return}
+res.textContent='预览　'+($('#checked').checked?'已完成':'未完成')+'　'+(m.value?'补记 '+m.value+' 分':'保留原时长')+(range.hidden?'':'　'+a.value+'–'+b.value);res.hidden=false};
+$('#checked').onchange=()=>res.hidden=true;$('#done').onclick=()=>$('#more').hidden=!$('#more').hidden;
+</script></html>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import os
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
@@ -58,11 +59,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application):
+        from .services.routine_delivery import worker as routine_worker
+        routine = asyncio.create_task(routine_worker(application))
         worker = asyncio.create_task(run_reminders(application))
         try:
             yield
         finally:
+            routine.cancel()
             worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await routine
             with suppress(asyncio.CancelledError):
                 await worker
 
@@ -73,6 +79,7 @@ def create_app(
         effective_disable_notifications = database_path is not None and resolved_mode != "production"
     else:
         effective_disable_notifications = disable_notifications
+    app.state.routine_external = not effective_disable_notifications and resolved_mode == "production"
     app.state.reminder_sender = None if effective_disable_notifications else configured_sender()
     app.state.database_path = Path(database_path or os.getenv("DATABASE_PATH", "data/daily_plan.db"))
     app.state.backup_dir = Path(
@@ -96,6 +103,8 @@ def create_app(
         app.state.ai_planner = AIPlanner(base_url, api_key, model_name, timeout_sec)
         app.state.weekly_review_analyzer = WeeklyReviewAnalyzer(base_url, api_key, model_name, timeout_sec)
 
+    from .routers.routines import router as routine_router
+    app.include_router(routine_router)
     app.include_router(router)
     templates_dir = BASE_DIR / "templates"
     static_dir = BASE_DIR / "static"
@@ -140,6 +149,15 @@ def create_app(
 
     @app.middleware("http")
     async def require_authentication(request: Request, call_next):
+        headers = request.headers.getlist("authorization")
+        internal = request.url.path.startswith("/api/mcp/")
+        if internal or any(h.lower().startswith("bearer") for h in headers):
+            expected = os.getenv("DAILY_PLAN_INTERNAL_TOKEN","").strip()
+            if (not internal or not expected or len(headers)!=1 or not request.client
+                    or request.client.host not in ("127.0.0.1","::1")
+                    or not hmac.compare_digest(headers[0].encode(), ("Bearer "+expected).encode())):
+                return JSONResponse({"detail":"内部凭据无效"},status_code=401)
+            return await call_next(request)
         if (
             not app.state.auth.required
             or request.url.path in AUTH_EXEMPT_PATHS
@@ -202,6 +220,12 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def today_page(request: Request):
+        params = request.query_params
+        if not params.get("date") and params.get("view") != "plan":
+            with connect(app.state.database_path) as db:
+                url = resolve_return_today_url(db)
+            if url.startswith("/execute"):
+                return RedirectResponse(url + ("&" + request.url.query if request.url.query else ""), status_code=303)
         return templates.TemplateResponse(request, "index.html", {})
 
     @app.get("/review", response_class=HTMLResponse)
@@ -234,7 +258,7 @@ def create_app(
                     "inline_records": True,
                 },
             )
-        from_hub = request.query_params.get("from_hub") == "1"
+        from_hub = request.query_params.get("from_hub") == "1" and request.query_params.get("mode") != "light"
         return templates.TemplateResponse(request, "execute.html", {
             "execution_date": today,
             "from_hub": from_hub,

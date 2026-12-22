@@ -7,7 +7,7 @@
 <section class="review-date-sheet" aria-label="日期与复盘内容">
 <section class="review-week-navigation" aria-label="本周复盘导航">
   <div class="review-week-heading">
-    <div class="review-week-context"><span id="review-selected-label">正在读取…</span><p id="review-period-status" class="review-period-status" hidden></p></div>
+    <div class="review-week-context"><span id="review-selected-label" class="sr-only">正在读取…</span><p id="review-period-status" class="review-period-status" hidden></p></div>
     <div class="review-week-actions">
       <button id="review-prev-week" class="ui-icon-button" type="button" aria-label="上一周" title="上一周"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{{ ui_sprite }}#back"></use></svg></button>
       <button id="review-this-week" class="ghost-button" type="button">本周</button>
@@ -36,11 +36,13 @@
 <div id="daily-data-content">
 <p id="daily-comparison-caption" class="comparison-caption"></p>
 <section id="daily-visual-metrics" class="visual-metrics" aria-label="当天有效学习、分心与前一天比较"></section>
+<section id="routine-daily"></section>
 <section class="review-project-section" aria-label="项目有效投入比较">
   <div class="section-heading"><div><h2>各科投入</h2></div></div>
   <div id="daily-execution-board-empty" class="muted">这一天还没有执行记录。</div>
   <div id="daily-execution-board"><div id="daily-project-chart"></div><details class="review-task-detail"><summary>任务明细<svg class="ui-icon" aria-hidden="true"><use href="{{ ui_sprite }}#down"></use></svg></summary><div id="daily-execution-details" class="execution-board-grid"></div></details></div>
 </section>
+<div class="light-actions"><a id="review-plan-link">查看计划</a><a id="review-execute-link">查看执行记录</a></div>
 <button id="review-records-open" class="ghost-button review-records-open" type="button">编辑时间记录 <svg class="ui-icon" aria-hidden="true"><use href="{{ ui_sprite }}#edit"></use></svg></button>
 <section id="daily-time-summary" class="time-summary-section" aria-label="当天已记录时间去向"></section>
 <p id="daily-word-count-summary" class="learning-outcome-summary" hidden></p>
@@ -57,6 +59,7 @@
 
 <div id="review-reflection-panel" class="review-tab-panel" role="tabpanel" aria-labelledby="review-reflection-tab" hidden>
 <div id="daily-reflection-content">
+<section id="routine-close"></section>
 <section class="panel review-closeout">
   <div class="section-heading"><div><h2>留下今天的推进与下一步</h2></div></div>
   <form id="daily-review-form" class="review-form">

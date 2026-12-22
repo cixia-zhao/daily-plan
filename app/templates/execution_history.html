@@ -4,7 +4,7 @@
 {% block page_styles %}<link rel="stylesheet" href="/static/history.css?v={{ static_version('history.css') }}">{% endblock %}
 {% block content %}
 <h1 class="sr-only">执行</h1>
-<p class="history-date"><time datetime="{{ execution_date }}">{{ execution_date | replace('-', '/') }}</time></p>
+<p class="history-date"><time datetime="{{ execution_date }}">{{ execution_date | replace('-', '/') }}</time>　<a class="history-plan" href="/?date={{ execution_date }}">查看计划</a></p>
 <p id="history-loading" class="muted" role="status">正在读取当日执行记录…</p>
 <div id="history-error" class="notice" role="alert" hidden><p>读取失败，原记录保留。</p><button id="history-retry" class="ghost-button" type="button">重新读取</button></div>
 <p id="history-empty" class="muted" hidden>这一天没有计划或时间记录。</p>

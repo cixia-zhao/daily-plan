@@ -31,6 +31,8 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   }
   await page.goto(`${base}/review`);await ready();
   assert.equal(await page.locator('.review-week-step').count(),8);
+  assert.deepEqual(await page.locator('.review-week-step strong').allTextContents(),['周一','周二','周三','周四','周五','周六','周日','周复盘']);
+  assert.deepEqual(await page.locator('.review-week-step small').allTextContents(),['10/12','10/13','10/14','10/15','10/16','10/17','10/18','本周']);
   assert.equal(await page.locator('.review-week-step.is-active').getAttribute('data-date'),'2026-10-14');
   assert.equal(await page.locator('#daily-status').count(),0);
   await page.locator('#review-reflection-tab').click();
@@ -72,6 +74,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   // 快速点击：慢请求不得覆盖后来选中的日期。
   await page.route('**/api/daily-review/2026-10-12',async route=>{await new Promise(resolve=>setTimeout(resolve,450));await route.continue();});
   await page.locator('.review-week-step[data-date="2026-10-12"]').click();
+  assert(await page.locator('#review-workspace-content').evaluate(n=>n.inert && getComputedStyle(n).visibility==='visible'));
   await page.locator('.review-week-step[data-date="2026-10-13"]').click();await ready();
   await page.waitForTimeout(600);
   assert.equal(new URL(page.url()).searchParams.get('date'),'2026-10-13');
@@ -98,6 +101,8 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.goto(`${base}/review`);await ready();
   assert.equal(await page.locator('.review-week-step').count(),7);
   assert.equal(await page.locator('.review-week-step.is-active').getAttribute('data-scope'),'weekly');
+  assert.equal(await page.locator('.review-week-step.is-active strong').innerText(),'周复盘');
+  assert.equal(await page.locator('.review-week-step.is-active small').innerText(),'周三');
   assert(await page.locator('#weekly-data-content').isVisible());
   assert.equal(await page.locator('#weekly-total-time').innerText(),'2 小时 20 分');
   await page.locator('#replacement-day-link').click();await ready();
@@ -108,6 +113,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.goto(`${base}/review?date=2026-10-11`);await ready();
   assert.equal(await page.locator('.review-week-step').count(),7);
   assert.equal(await page.locator('#weekly-total-time').innerText(),'20 分','替代星期天的学习仍应计入周复盘');
+  assert.equal(await page.locator('.review-week-step.is-active small').innerText(),'周日');
   await api('settings','PUT',{...await api('settings'),weekly_review_mode:'separate',weekly_review_day:6});
   await page.goto(`${base}/review?date=2026-10-11`);await ready();
   assert(await page.locator('#sunday-weekly-guide').isVisible());

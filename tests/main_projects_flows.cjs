@@ -8,13 +8,13 @@ const base=process.env.DAILY_PLAN_TEST_URL;if(!base||!['127.0.0.1','localhost'].
  assert((await api('system/health')).database_path.startsWith('/tmp/'));
  const old=await api('daily-plans/draft','POST',{date:'2026-10-18',energy:'normal',day_type:'normal',target_minutes:{math:90}});await api('daily-plans/2026-10-18/approve','POST');
  const oldSnapshot=await api('daily-plans/2026-10-18');
- await page.goto(base+'/settings');await page.locator('summary').filter({hasText:'日常计划'}).click();await page.waitForFunction(()=>document.querySelectorAll('.main-project-row').length===4);
+ await page.goto(base+'/settings');await page.locator('summary').filter({hasText:'日常计划'}).click();await page.waitForFunction(()=>document.querySelectorAll('.main-project-row').length===3);
  await page.locator('[data-project-category=computer] .main-project-remove').click();
  await page.locator('#main-project-new-name').fill('吉他');await page.locator('#main-project-add').click();
  const category=await page.locator('.main-project-row').last().getAttribute('data-project-category');assert(category.startsWith('custom_'));
  const row=()=>page.locator(`[data-project-category="${category}"]`);
  await row().locator('[data-draft-main-category]').fill('35');
- for(let i=0;i<3;i++)await row().locator('.main-project-up').click();
+ for(let i=0;i<2;i++)await row().locator('.main-project-up').click();
  assert.equal(await page.locator('.main-project-row').first().getAttribute('data-project-category'),category);
  for(const width of [360,390,768,1024]){
   await page.setViewportSize({width,height:844});
@@ -29,7 +29,7 @@ const base=process.env.DAILY_PLAN_TEST_URL;if(!base||!['127.0.0.1','localhost'].
  await page.locator('#settings-form [type=submit]').click();await page.waitForFunction(()=>document.querySelector('#toast').textContent==='设置已保存');
  const settings=await api('settings');assert.equal(settings.main_project_categories[0],category);assert(!settings.main_project_categories.includes('computer'));assert.equal(settings.draft_main_minutes_by_category[category],35);
  assert.deepEqual(await api('daily-plans/2026-10-18'),oldSnapshot,'变更设置不改历史日期');
- await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===4);
+ await page.goto(base+'/');await page.waitForFunction(()=>document.querySelectorAll('[data-target-category]').length===3);
  assert.equal(await page.locator('[data-target-category]').first().getAttribute('data-target-category'),category);
  assert.equal(await page.locator(`[data-target-category="${category}"]`).inputValue(),'35');assert.equal(await page.locator('[data-target-category=computer]').count(),0);
  await page.locator('#checkin-form [type=submit]').click();await page.locator('#plan-section').waitFor();

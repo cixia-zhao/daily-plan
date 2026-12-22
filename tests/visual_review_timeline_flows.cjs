@@ -30,6 +30,8 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Erro
   assert.equal(await page.locator('#daily-project-chart .project-comparison').count(),2);
   assert.equal(await page.locator('#daily-time-summary .composition-strip>span').count(),3);
   const strip=page.locator('#review-week-steps');
+  assert(await strip.evaluate(n=>n.scrollWidth>n.clientWidth && document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:320,height:844});
   for(const [fraction,left,right] of [[0,false,true],[.5,true,true],[1,true,false]]){
    await strip.evaluate((el,f)=>el.scrollLeft=(el.scrollWidth-el.clientWidth)*f,fraction);
    await page.waitForFunction(([l,r])=>{
@@ -46,7 +48,8 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Erro
    if(width<=390){
     const metrics=await page.locator('#daily-visual-metrics').boundingBox(),project=await page.locator('#daily-project-chart .project-comparison').first().boundingBox();
     assert(metrics.y<365,'手机日指标应在首屏上半段开始');
-    assert(project.y<585&&project.height<85,'项目比较应紧凑且首屏可见');
+    const progress=await page.locator('#routine-daily').boundingBox();
+    assert(progress.y<585&&project.y>progress.y&&project.height<85,'进度首屏可见，项目比较在下方');
    }
    await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:`/tmp/daily-plan-visual-daily-${width}.png`,fullPage:true,animations:'disabled'});
   }
@@ -64,7 +67,10 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Erro
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    const plot=await page.evaluate(()=>document.querySelector('.weekly-plot svg').getBoundingClientRect().toJSON());
    assert(plot.height>=210,'手机周图不得随宽度压缩高度');
-   if(width<=390)assert(plot.y<590,'周绘图区应在首屏完整呈现主要部分');
+   if(width<=390){
+    const summary=await page.locator('#routine-week').boundingBox();
+    assert(summary.y<440&&plot.y>=summary.y+summary.height,'本周完成和习惯矩阵位于投入图表上方');
+   }
    assert(await page.locator('.chart-axis').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=12),'坐标字体保持12px');
    await page.screenshot({path:`/tmp/daily-plan-visual-weekly-${width}.png`,fullPage:true,animations:'disabled'});
   }

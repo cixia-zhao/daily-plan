@@ -47,12 +47,11 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
     assert(subConfirm.y+subConfirm.height<=footerTop,'副航线确认按钮须在首屏底栏上方');
     await page.locator('#sub-route-list .task-edit-open').first().click();
     await page.waitForSelector('.task-edit-dialog[open]');
-    const select=await page.locator('.task-edit-dialog[open] select').boundingBox();
-    assert(select.width>=140&&select.height>=44,'详细选择框需宽且易点');
+    assert.equal(await page.locator('.task-edit-dialog[open] .task-type-input').count(),0);
     await page.locator('.task-edit-dialog[open] .task-edit-close').click();
   }
   await page.locator('.plan-route-tab[data-route=main]').click();
-  await page.locator('.task-card[data-category=rehab] .task-edit-open').click();
+  await page.locator('.task-card[data-category=computer] .task-edit-open').click();
   await page.locator('.task-edit-dialog[open] .route-swap-button').click();
   assert.equal(await page.locator('.task-edit-dialog[open]').count(),0);
   await page.locator('.task-card[data-category=reading] .route-target').click();
@@ -60,7 +59,7 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
   // 换回原来的分组，保留后续习惯休息验收场景。
   await page.locator('.task-card[data-category=reading] .task-edit-open').click();
   await page.locator('.task-edit-dialog[open] .route-swap-button').click();
-  await page.locator('.task-card[data-category=rehab] .route-target').click();
+  await page.locator('.task-card[data-category=computer] .route-target').click();
   await page.locator('.task-card[data-category=math] .task-edit-open').click();
   await page.locator('.task-edit-dialog[open] .criteria-input').fill('预览编辑的完成标准');
   await page.locator('.task-edit-dialog[open] .task-edit-close').click();
@@ -88,7 +87,7 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
   await page.locator('#temporary-open').click();
   await page.locator('#temporary-form input[name=title]').fill('提交报名表');
   await page.locator('#temporary-form select[name=category]').selectOption('writing');
-  await page.locator('#temporary-form select[name=task_type]').selectOption('todo');
+  assert.equal(await page.locator('#temporary-form select[name=task_type]').count(),0);
   await page.locator('#temporary-form button[type=submit]').click();
   await page.locator('#temporary-form').waitFor({state:'hidden'});
   const temporary=page.locator('.execution-task-card').filter({has:page.locator('h3',{hasText:'提交报名表'})});
@@ -111,18 +110,18 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
   assert.equal(counts.vocabulary_counts.new_words,30);assert.equal(counts.vocabulary_counts.review_words,100);
   await noOverflow();
   if (process.env.MOBILE_SCREENSHOT_PATH) await page.screenshot({path:process.env.MOBILE_SCREENSHOT_PATH,fullPage:true});
-  const exercise=page.locator('.execution-task-card').filter({has:page.locator('h3',{hasText:'运动'})});
-  await exercise.locator('h3').click();
-  await exercise.locator('.habit-status').selectOption('rest');await stable();
-  assert.match(await page.locator('#execute-record-status').innerText(), /学习记录已保存/);
-  await page.locator('#execution-complete-tab').click();await page.locator('#enter-review').click();await page.waitForSelector('#daily-review-metrics');await stable();
+  await page.locator('#execution-complete-tab').click();
+  await page.locator('.light-name').filter({hasText:'运动'}).click();
+  await page.locator('[data-act=skip]').click();
+  await page.locator('#light-list summary').waitFor();
+  await page.locator('[data-nav=review]').click();await page.waitForSelector('#daily-review-metrics');await stable();
   const dayResult=await (await page.request.get(`${baseUrl}/api/daily-review/${day}`)).json();
   assert.equal(dayResult.english_minutes,0);assert.equal(dayResult.vocabulary_minutes,0);
-  await page.waitForFunction(()=>document.querySelector('#daily-execution-board')?.textContent.includes('休息'));
+  await page.waitForFunction(()=>document.querySelector('#routine-daily')?.textContent.includes('主动休息'));
   const detail = page.locator('.review-task-detail > summary');
   assert.equal(await detail.innerText(),'任务明细');
   await detail.click();
-  assert.match(await page.locator('#daily-execution-details').innerText(),/休息/);
+  assert.match(await page.locator('#routine-daily').innerText(),/主动休息/);
   await detail.press('Space');
   assert.equal(await page.locator('#daily-execution-details').isVisible(),false);
   await noOverflow();

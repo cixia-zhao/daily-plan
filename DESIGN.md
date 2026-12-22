@@ -1,5 +1,7 @@
 # 今日航线设计系统规范（DESIGN.md）
 
+> 通用交互和视觉规范优先查阅[本机文档](</home/cixia/文档/通用前端设计系统与质感规范.md>)，本机不可用时查阅 [Digital Garden 的 main 分支](https://github.com/cixia-zhao/digital-garden/blob/main/ai%20agent%20%E4%BD%BF%E7%94%A8/%E5%89%8D%E7%AB%AF%E8%AE%BE%E8%AE%A1/%E9%80%9A%E7%94%A8%E5%89%8D%E7%AB%AF%E8%AE%BE%E8%AE%A1%E7%B3%BB%E7%BB%9F%E4%B8%8E%E8%B4%A8%E6%84%9F%E8%A7%84%E8%8C%83.md)。通用规则只在这两处同步维护。本文保留项目约定，已有通用摘录如有差异以通用规范为准。
+
 本规范定义「今日航线」全站统一的视觉语言、色彩令牌、排版尺度与交互契约。设计核心取向为**温润暖沙纸书刊感、克制低噪、真实数据优先与移动端一屏高可用**。
 
 ---

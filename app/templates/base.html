@@ -15,10 +15,11 @@
   <link rel="stylesheet" href="/static/surfaces.css?v={{ static_version('surfaces.css') }}">
   <link rel="stylesheet" href="/static/ui-controls.css?v={{ static_version('ui-controls.css') }}">
   {% if checks_available %}<link rel="stylesheet" href="/static/timer-checks.css?v={{ static_version('timer-checks.css') }}">{% endif %}
+  <link rel="stylesheet" href="/static/routines.css?v={{ static_version('routines.css') }}">
 </head>
 <body data-page="{% block page %}today{% endblock %}" data-icon-sprite="/static/icons/ui.svg?v={{ static_version('icons/ui.svg') }}">
-  {% set current_nav = {'execution-history': 'execute', 'weekly': 'review', 'settings': 'more', 'gpt-workbench': 'more'}.get(current_page, current_page) %}
-  {% set nav_items = [('today', '/', '计划', 'nav-plan'), ('execute', '/execute', '执行', 'nav-execute'), ('review', '/review', '复盘', 'nav-review'), ('more', '/more', '更多', 'nav-more')] %}
+  {% set current_nav = {'execution-history': 'today', 'execute': 'today', 'weekly': 'review', 'settings': 'more', 'gpt-workbench': 'more'}.get(current_page, current_page) %}
+  {% set nav_items = [('today', '/', '今天', 'nav-plan'), ('review', '/review', '复盘', 'nav-review'), ('more', '/more', '更多', 'nav-more')] %}
   {% set ui_sprite = '/static/icons/ui.svg?v=' ~ static_version('icons/ui.svg') %}
   {% if request.app.state.ui_preview | default(false) %}
   <div class="preview-banner" role="status">UI 预览　独立测试数据　不影响正式网站</div>
@@ -58,7 +59,7 @@
       </div>
     </div>
   </div>
-  {% if current_page == 'today' %}
+  {% if current_page in ('today', 'execute') %}
   <div id="calendar-modal" class="calendar-modal hidden" aria-hidden="true">
     <div class="calendar-backdrop" data-calendar-dismiss></div>
     <div class="calendar-dialog" role="dialog" aria-modal="true" aria-labelledby="calendar-title">
@@ -90,6 +91,7 @@
   <script src="/static/visuals.js?v={{ static_version('visuals.js') }}" defer></script>
   <script src="/static/timeline.js?v={{ static_version('timeline.js') }}" defer></script>
   <script src="/static/time-correction.js?v={{ static_version('time-correction.js') }}" defer></script>
+  <script src="/static/routines.js?v={{ static_version('routines.js') }}" defer></script>
   {% block page_scripts %}{% endblock %}
   {% if checks_available %}<script src="/static/timer-checks.js?v={{ static_version('timer-checks.js') }}" defer></script>{% endif %}
   {% include "pwa_controls.html" %}

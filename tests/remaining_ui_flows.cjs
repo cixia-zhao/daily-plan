@@ -152,7 +152,8 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
     const strip=document.querySelector('#review-week-steps').getBoundingClientRect();
     return active.left>=strip.left-1&&active.right<=strip.right+1;
    });
-   assert(await page.evaluate(width=>document.documentElement.scrollWidth<=width,width));
+   assert(await page.evaluate(width=>document.documentElement.scrollWidth<=width,width),
+     await page.evaluate(()=>JSON.stringify([innerWidth,document.documentElement.scrollWidth,...Array.from(document.querySelectorAll('body *')).filter(n=>n.getBoundingClientRect().right>innerWidth&&!n.closest('#review-week-steps')).slice(0,8).map(n=>[n.id,n.className,n.getBoundingClientRect().right])])));
   }
   // 复盘错误有持久重试入口；重试成功后恢复草稿。
   await page.route(`**/api/daily-review/${other}`,route=>route.fulfill({status:503,contentType:'application/json',body:'{"detail":"测试读取失败"}'}));
@@ -163,7 +164,8 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   assert.match(await page.locator('#weekly-outcomes').innerText(),/错题归纳3条/);
   for(const [width,height] of [[390,844],[768,1024]]) {
    await page.setViewportSize({width,height});await page.evaluate(()=>scrollTo(0,0));
-   assert(await page.evaluate(width=>document.documentElement.scrollWidth<=width,width));
+   assert(await page.evaluate(width=>document.documentElement.scrollWidth<=width,width),
+     await page.evaluate(()=>JSON.stringify([innerWidth,document.documentElement.scrollWidth,...Array.from(document.querySelectorAll('body *')).filter(n=>n.getBoundingClientRect().right>innerWidth&&!n.closest('#review-week-steps')).slice(0,8).map(n=>[n.id,n.className,n.getBoundingClientRect().right])])));
    await page.screenshot({path:`/tmp/daily-plan-outcomes-${width}.png`,fullPage:true});
   }
   await page.locator('.weekly-outcome-link').click();await ready();await page.locator('#review-reflection-tab').click();assert.equal(await outcome.inputValue(),'线代第二讲完成，错题归纳3条');

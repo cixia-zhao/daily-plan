@@ -79,7 +79,7 @@ window.PlanUI = (() => {
     links.forEach(link => {
       const key = link.dataset.nav;
       const query = value !== today || primary.includes(key) ? `?date=${encodeURIComponent(value)}` : '';
-      if (paths[key]) link.href = paths[key] + query;
+      if (paths[key]) link.href = key === 'today' ? '/' : paths[key] + query;
     });
   }
   setDate(new URLSearchParams(location.search).get('date') || todayIso());

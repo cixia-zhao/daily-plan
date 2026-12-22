@@ -17,6 +17,7 @@ if (page === 'settings') {
     Object.entries(settingsState?.task_titles || {}).forEach(([key, label]) => {
       titles[key] = label || titles[key] || key;
     });
+    for (const key of Object.keys(titles)) if (catalog[key]?.default_task_type === 'habit') delete titles[key];
     return titles;
   }
 

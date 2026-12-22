@@ -159,6 +159,7 @@ def get_settings(connection) -> dict:
     }
     if settings.get("main_project_categories") is None:
         settings["main_project_categories"] = list(DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY)
+    settings["main_project_categories"] = main_project_categories(settings)
     settings["category_catalog"] = serialize_category_catalog(settings)
     return settings
 
@@ -279,7 +280,7 @@ def main_project_categories(settings: dict) -> list[str]:
     categories = settings.get("main_project_categories")
     if categories is None:
         categories = list(DEFAULT_DRAFT_MAIN_MINUTES_BY_CATEGORY)
-    return [category for category in categories if category != "rehab" or settings.get("rehab_enabled", True)]
+    return [category for category in categories if default_task_type_for(category) != "habit"]
 
 
 def configure_main_projects(tasks: list[TaskDraft], settings: dict) -> list[TaskDraft]:
@@ -299,7 +300,7 @@ def configure_main_projects(tasks: list[TaskDraft], settings: dict) -> list[Task
             task_type=custom_defaults[category]["kind"] if category in custom_defaults else default_task_type_for(category),
         )
         main.append(task.model_copy(update={"is_sub": 0}))
-    return main + [task for task in tasks if task.is_sub and task.category not in categories]
+    return main + [task for task in tasks if task.is_sub and task.category not in categories and default_task_type_for(task.category) != "habit"]
 
 
 def draft_custom_sub_projects(settings: dict) -> list[TaskDraft]:

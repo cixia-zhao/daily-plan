@@ -250,7 +250,9 @@ def refresh_weekly_report(end_date: date, request: Request):
         "weekly_analysis_system_default",
         WEEKLY_ANALYSIS_SYSTEM_PROMPT,
     )
-    model, error = analyzer.analyze(snapshot, prompt)
+    facts = {**snapshot, "days":[{k:v for k,v in day.items() if k!="routines"} for day in snapshot["days"]]}
+    facts["routine_summary"] = {"counts":snapshot["routine_summary"]["counts"]}
+    model, error = analyzer.analyze(facts, prompt)
     analysis = model.model_dump() if model else None
     export_prompt = resolve_prompt_content(
         settings,

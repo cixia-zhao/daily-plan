@@ -24,7 +24,7 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
       return r.json();
     };
 
-    // 1. 造两条昨日未完成 todo，生成今日草稿触发进入待审池
+    // 1. 造两条昨日未完成 todo，生成今日草稿不再自动转入待审池
     const yPlan = await api('daily-plans/draft', 'POST', { date: yesterday, energy: 'normal', day_type: 'normal', target_minutes: { math: 60, english: 30 } });
     await api(`daily-plans/${yesterday}/approve`, 'POST');
     for (const t of yPlan.tasks.filter(x => !x.is_sub && x.estimated_minutes > 0).slice(0, 2)) {
@@ -33,32 +33,19 @@ if (!base || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw
     await api('daily-plans/draft', 'POST', { date: day, energy: 'normal', day_type: 'normal', target_minutes: { math: 60 } });
 
     await page.goto(base + '/');
-    await page.locator('#carryover-button').waitFor();
-    await page.locator('#carryover-button').click();
-    await page.locator('#carryover-popover:not(.hidden)').waitFor();
-    assert.equal(await page.locator('#carryover-popover .carryover').count(), 2);
-
-    // 验证拆小内联面板（绝不触发原生 prompt）
-    const firstCarry = page.locator('#carryover-popover .carryover').first();
-    await firstCarry.locator('[data-action="split"]').click();
-    await firstCarry.locator('.carryover-split-input').fill('只看第一节例题');
-    await firstCarry.locator('.carryover-inline-confirm').click();
-    await page.waitForFunction(() => document.querySelectorAll('#carryover-popover .carryover').length === 1);
-
-    // 验证重排内联面板与快捷日期按钮
-    const secondCarry = page.locator('#carryover-popover .carryover').first();
-    await secondCarry.locator('[data-action="reschedule"]').click();
-    await secondCarry.locator('.carryover-quick-date').first().click(); // 今天
-    await secondCarry.locator('.carryover-inline-confirm').click();
-    await page.waitForFunction(() => document.querySelectorAll('#carryover-popover .carryover').length === 0);
-    await page.locator('#carryover-close').click();
-    assert(await page.locator('#carryover-popover').evaluate(el => el.classList.contains('hidden')));
+    await page.locator('[data-route=light]').click();
+    assert.equal(await page.locator('#carryover-button').count(),0);
+    assert.deepEqual(await api('carryovers'),[]);
+    await page.locator('[data-act=manage]').click();
+    await page.locator('.light-dialog[aria-labelledby=light-title]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.light-dialog[aria-labelledby=light-title]').waitFor({state:'hidden'});
     assert.deepEqual(dialogs, [], '全流程禁止弹出原生 alert/confirm/prompt');
 
     // 2. 验证设置页折叠细分卡片与未保存变更提示
     await page.goto(base + '/settings');
     await page.locator('summary').filter({ hasText: '执行标签' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.effective-label-category-card').length >= 10);
+    await page.waitForFunction(() => document.querySelectorAll('.effective-label-category-card').length >= 8);
     // 有默认标签的数学/英语展开，其余空科目默认收起
     assert.equal(await page.locator('.effective-label-category-card[data-effective-category="math"]').evaluate(el => el.open), true);
     assert.equal(await page.locator('.effective-label-category-card[data-effective-category="reading"]').evaluate(el => el.open), false);

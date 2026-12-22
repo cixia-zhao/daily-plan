@@ -8,8 +8,8 @@
 
 ## 核心功能
 
-1. **今天（`/`）**：按自定主航线科目填写当日目标分钟（支持历史常用分钟快捷候选），一键生成规则或 AI 辅助草稿；支持主副航线互换、子科目切换，以及无原生弹窗的内联纸面待审池（重排、拆小、放下）。
-2. **执行（`/execute`）**：专注课程推进与秒级时间段记录。支持有效学习细分切换、分心与休息/生活活动归类、PushPlus 微信提醒、计时核对、计时卡圆角周长目标进度、预设自动停止、一键「修正时间」（支持划出刚才活动或补回已开始学习，可随时撤销）、英语背单词词数累计，以及历史日期只读回顾与时间段补记（`/execute?date=YYYY-MM-DD`）。
+1. **今天（`/`）**：按自定主航线科目填写当日目标分钟（支持历史常用分钟快捷候选），一键生成规则或 AI 辅助草稿；支持主副航线互换、子科目切换，以及独立的待办和习惯清单。确认计划后，点「今天」直接进入执行台。
+2. **执行（`/execute`）**：航线计时与清单打卡并列。总计达到正目标自动完成，有效严格超过目标显示金勾。底部可核对完成和补记。支持有效学习细分切换、分心与休息/生活活动归类、PushPlus 微信提醒、计时核对、计时卡圆角周长目标进度、预设自动停止、一键「修正时间」（支持划出刚才活动或补回已开始学习，可随时撤销）、英语背单词词数累计，以及历史日期只读回顾与时间段补记（`/execute?date=YYYY-MM-DD`）。
 3. **复盘（`/review`）**：同页整合自然周进度条、日复盘与周复盘。自动核算学习有效率（`有效 ÷ (有效 + 分心)`，休息与生活单列不惩罚有效率）、前一日/上周同期对比图表；收尾表单本机防丢暂存，支持一键复制结构化事实与 ChatGPT 深聊并留档。
 4. **GPT 工作台（`/gpt-workbench`）与设置（`/settings`）**：管理单日/单周协作提示词模板（支持防抖自动保存与历史留档查阅）；自定义主航线项目（最多 11 项）、晨间偏好、执行与有效细分标签，随时一键导出完整 SQLite 数据库快照。
 5. **可安装 PWA**：支持桌面与手机主屏幕独立窗口安装、断网友好提示页与网络恢复自动重连探测，绝不在后台偷偷重放写入请求。
@@ -52,7 +52,13 @@ env -u DEEPSEEK_API_KEY -u DAILY_PLAN_PUSHPLUS_TOKEN -u DAILY_PLAN_WECOM_CORP_SE
 .venv-preview/bin/python tests/run_isolated_browser.py tests/notification_time_flows.cjs --preview-notifications
 ```
 
-全量浏览器回归覆盖 `tests/*_flows.cjs`：普通场景使用 `run_isolated_browser.py`，`notification_time_flows.cjs` 额外传入 `--preview-notifications`，`pwa_flows.cjs` 使用专用 `run_pwa_browser.py`。局域网预览地址每次按当前默认路由动态识别，切换手机热点后以新启动输出为准。
+全量浏览器回归覆盖 `tests/*_flows.cjs`：普通场景使用 `run_isolated_browser.py`，`notification_time_flows.cjs` 和 `routines_flows.cjs` 额外传入 `--preview-notifications`，`timer_checks_flows.cjs` 使用 `--test-clock 2026-12-10T16:30:00+08:00`，`pwa_flows.cjs` 使用专用 `run_pwa_browser.py`。局域网预览地址每次按当前默认路由动态识别，切换手机热点后以新启动输出为准。
+
+## 待办和习惯
+
+未生成计划也能添加。运动和睡眠默认每天打卡，旧计时记录原样保留。清单支持指定日、每天、指定星期和间隔天数。间隔可固定，也可从上次完成日顺延。习惯还支持自然周自由完成 N 次。各组加号用于新增，点名称查看详情，底部「管理规则」可暂停、恢复和处理旧记录。重置计划不会删除清单。
+
+Hub 的 A 类链接需在站内确认。同日相同编号只加入一次。勾选先本地保存，再尝试同步，失败可重试。撤销时可选择只改本地。未延期且未完成的一次性待办跨日后仅转交标题，已有关联的沿用原事务。预览模拟转交和同步。详见[接口说明](docs/backend-api.md)与[设计定稿](docs/7c-layout/定稿与实施清单.md)。
 
 ## Hub 排程联动
 
@@ -66,13 +72,13 @@ env -u DEEPSEEK_API_KEY -u DAILY_PLAN_PUSHPLUS_TOKEN -u DAILY_PLAN_WECOM_CORP_SE
 
 ## PushPlus 微信通知
 
-今日航线通过 PushPlus 的微信公众号给令牌所属用户发提醒。关闭网页后，服务器仍会检查计时。消息只含固定提醒文案和「打开今日航线」链接，任务名、活动名和学习记录留在站内。
+今日航线通过 PushPlus 的微信公众号给令牌所属用户发提醒。关闭网页后，服务器仍会检查计时。计时提醒只包含固定文案和站内链接。清单提醒只使用用户填写的脱敏标题或「例行提醒时间到了」，不发送站内名称、详情或学习记录。
 
 | 服务端配置项 | 当前生产配置 | 作用 |
 | --- | --- | --- |
 | `DAILY_PLAN_NOTIFICATION_CHANNEL` | `pushplus` | 显式选择微信推送。默认值 `auto` 依次选择企业微信、ntfy，跳过 PushPlus。 |
 | `DAILY_PLAN_PUSHPLUS_TOKEN` | 已配置，值仅存服务器 | PushPlus 一对一推送令牌，决定收件人。 |
-| `DAILY_PLAN_PUBLIC_URL` | `https://120.55.53.215` | HTTPS 站点根地址，消息链接追加 `/execute`。 |
+| `DAILY_PLAN_PUBLIC_URL` | 仅在服务器填写 | HTTPS 站点根地址，计时通知打开 `/execute`，清单通知打开 `/?routine=编号`。 |
 
 | 情形 | 微信与计时行为 |
 | --- | --- |
@@ -80,6 +86,10 @@ env -u DEEPSEEK_API_KEY -u DAILY_PLAN_PUSHPLUS_TOKEN -u DAILY_PLAN_WECOM_CORP_SE
 | 开始主动休息或生活活动 | 可填 `15～1440` 整数分钟，留空只记录。到点仍在进行才提醒一次，计时继续。 |
 | 提前停止、切换或预设停止到点 | 取消该段待发提醒。预设停止早于或等于 4 小时，不触发该段的学习提醒。 |
 | 北京时间跨过午夜 | 静默结束在前一天 23:59:59，下次进入今天、执行或复盘页时核对。 |
+
+清单规则的提醒时间按北京时间计算。时间留空就只打卡。每条规则每天最多发送一次，超过 10 分钟的提醒过期。已完成、放下、休息、延期或暂停的事项静默。每周自由次数达标后停止提醒，智能提醒只在剩余天数含今天不超过尚缺次数时启动。
+
+设置中的 Hub 到期汇总默认关闭，开启时建议 09:00。需配置 `PLAN_HUB_API_BASE`、`PLAN_HUB_INTERNAL_TOKEN` 和 `PLAN_HUB_PUBLIC_URL`。每天至多发送一次数量与 Hub 公开链接，无到期项不发送。发送失败或回执不明时不自动重复发送。预览使用模拟回执，不访问真实推送服务。
 
 修改服务器环境文件后重启 `daily-plan.service`。登录后访问 `GET /api/notifications/status`，应看到 `configured=true`、`preview=false`、`channel="pushplus"`。独立预览只模拟提醒。接口受理和手机实际收到消息需分别验证。
 

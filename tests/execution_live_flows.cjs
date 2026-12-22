@@ -22,7 +22,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.locator('[data-target-category=math]').fill('60');
   await page.locator('#checkin-form button[type=submit]').click();
   await page.locator('#approve-plan').waitFor({state:'visible'});
-  assert.equal(await page.locator('#approve-plan').innerText(),'确认并进入执行台');
+  assert.equal(await page.locator('#approve-plan').innerText(),'确认计划');
   assert.equal(await page.locator('#save-draft').innerText(),'暂存草稿');
   await page.locator('.task-card[data-category=math] .minutes-input').fill('70');
   await page.locator('#save-draft').click();
@@ -119,7 +119,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   assert.equal(await clock(),'00:00:00');assert(await page.locator('#execute-stop').isDisabled());
   // 记录无需提交，复盘可以另外保存。
   assert.equal((await api(`daily-execution/${day}`)).plan.status,'approved');
-  await page.locator('#execution-complete-tab').click();await page.locator('#enter-review').click();
+  await page.locator('#execution-complete-tab').click();await page.locator('[data-nav=review]').click();
   const ready=()=>page.waitForFunction(()=>document.querySelector('#review-workspace-content')?.getAttribute('aria-busy')==='false');
   await ready();assert.equal(await page.locator('#daily-record-status').innerText(),'学习记录已保存');
   assert.equal(await page.locator('#daily-review-state').innerText(),'复盘待填写');

@@ -76,8 +76,8 @@ def insert_tasks(connection, plan_id: int, tasks: list[TaskDraft], start_positio
     for offset, task in enumerate(tasks):
         cursor = connection.execute(
             """INSERT INTO tasks(plan_id,title,category,estimated_minutes,priority,
-               completion_criteria,reason,source,position,sub_category,is_sub,task_type)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+               completion_criteria,reason,source,position,sub_category,is_sub,task_type,total_goal)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)""",
             (
                 plan_id,
                 task.title,
@@ -304,7 +304,9 @@ def compute_task_progress(task_rows: list, segments: list[dict]) -> list[dict]:
                 learning = counts_as_study_goal(task["category"])
                 completion_minutes = effective_minutes if learning else total_minutes
                 reaches_planned = task["estimated_minutes"] > 0 and completion_minutes >= task["estimated_minutes"]
-                if task.get("task_type") is None or task.get("task_type") == "todo":
+                if task.get("total_goal"):
+                    completed = int(task["estimated_minutes"] > 0 and total_minutes >= task["estimated_minutes"])
+                elif task.get("task_type") is None or task.get("task_type") == "todo":
                     completed = int(bool(task["completed"]))
                 elif task.get("task_type") == "habit":
                     completed = int(task.get("habit_status") == "done")
@@ -345,6 +347,7 @@ def aggregate_execution_board(tasks: list[dict], segments: list[dict]) -> list[d
         board_map[task["id"]] = {
             "task_id": task["id"],
             "task_title": task["title"],
+            "completed": bool(task.get("completed")),
             "category": task["category"],
             **({"hub_item_id": task["hub_item_id"]} if task.get("hub_item_id") else {}),
             "is_sub": bool(task["is_sub"]),
@@ -423,6 +426,7 @@ def aggregate_execution_board(tasks: list[dict], segments: list[dict]) -> list[d
                 {"label_id": None, "label_name": "旧版时长记录", "seconds": legacy * 60, "count": 1}
             )
         effective_seconds = max(0, int(board["effective_seconds"] or 0))
+        board["perfect"] = bool(task.get("total_goal") and board["completed"] and 0 < board["estimated_minutes"]*60 < effective_seconds)
         board["time_summary"] = time_summary(task_segments, (legacy or 0) * 60)
         board["effective_ratio"] = board["time_summary"]["effective_ratio"] or 0
         for label in board["effective_labels"]:
@@ -430,6 +434,7 @@ def aggregate_execution_board(tasks: list[dict], segments: list[dict]) -> list[d
             label["effective_share"] = round(label_seconds / effective_seconds, 4) if effective_seconds else 0
         board["has_segments"] = bool(
             board["habit_status"]
+            or board["completed"]
             or board["effective_seconds"]
             or board["counted_label_seconds"]
             or board["interrupt_seconds"]
@@ -491,7 +496,8 @@ def build_execution_payload(connection, plan_date: str) -> dict:
         "active_segment": active,
         "paused_focus": None if active else serialize_paused_focus(connection, plan_date, segments),
         "segments": segments,
-        "duration_records": duration_records,
+        "duration_records": [r for r in duration_records if r["source"]!="check"],
+        "manual_records": [r for r in duration_records if r["source"]=="check"],
         "vocabulary_counts": vocabulary_counts(connection, plan_date),
         "task_execution_board": boards,
         "time_summary": combine_summaries([board["time_summary"] for board in boards]),
@@ -709,7 +715,7 @@ def apply_vocabulary_choice(connection, plan_date: str, choice: str | None) -> N
         (int(choice != "manual"), plan_date, VOCABULARY_WORD_LABEL_ID),
     )
     connection.execute(
-        """UPDATE task_duration_records SET included=? WHERE task_id IN (
+        """UPDATE task_duration_records SET included=? WHERE source!='check' AND task_id IN (
            SELECT t.id FROM tasks t JOIN plans p ON p.id=t.plan_id WHERE p.plan_date=?)""",
         (int(choice != "timer"), plan_date),
     )
@@ -726,7 +732,7 @@ def handle_word_segment_conflict(
     """统一处理背单词有效计时与手动时长录入的冲突选择；返回新片段是否应排除（included=0）。"""
     if not is_vocabulary_word_segment(category, label_id, segment_kind):
         return False
-    if list_duration_records(connection, plan_date):
+    if any(x["source"]!="check" for x in list_duration_records(connection, plan_date)):
         if duplicate_choice is None:
             raise HTTPException(409, "当天已有墨墨录入，请明确选择保留哪份背单词记录")
         apply_vocabulary_choice(connection, plan_date, duplicate_choice)

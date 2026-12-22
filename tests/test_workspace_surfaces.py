@@ -19,12 +19,13 @@ def test_history_execution_page_keeps_saved_records(tmp_path):
     assert client.get(f'/api/daily-execution/{day}').json()['segments'] == before
 
 
-def test_current_execution_has_no_date_controls_and_shared_overlay(tmp_path):
+def test_current_execution_has_shared_calendar_and_overlay(tmp_path):
     client = client_for(tmp_path)
     day = datetime.now(ZoneInfo('Asia/Shanghai')).date()
     response = client.get(f'/execute?date={day}', follow_redirects=False)
     assert response.status_code == 200
-    assert 'id="execute-date-button"' not in response.text
+    assert 'id="plan-date-button"' in response.text
+    assert 'id="calendar-modal"' in response.text
     assert 'id="execution-date-note"' not in response.text
     assert 'id="execution-mini-stop"' in response.text
     assert 'id="execution-complete-tab"' in response.text
@@ -80,7 +81,7 @@ def test_return_today_follows_current_day_progress_without_writes(tmp_path):
     assert client.put(f'/api/vocabulary-counts/{today}', json={'new_words': 10, 'review_words': 20}).status_code == 200
     destination('/execute')
     assert client.post(f'/api/daily-execution/{today}/stop').status_code == 200
-    destination('/review')
+    destination('/execute')
     assert client.post(f'/api/daily-execution/{today}/tasks/start', json={
         'task_id': math['id'], 'label_id': 'effective_math_course',
     }).status_code == 200
@@ -93,7 +94,7 @@ def test_return_today_counts_words_even_without_a_plan(tmp_path):
     for counts in ({'new_words': 10, 'review_words': 20}, {'new_words': 0, 'review_words': 0}):
         assert client.put(f'/api/vocabulary-counts/{today}', json=counts).status_code == 200
         result = client.get('/return-today', follow_redirects=False)
-        assert result.headers['location'] == f'/review?date={today}&scope=daily'
+        assert result.headers['location'] == f'/?date={today}'
     assert client.delete(f'/api/vocabulary-counts/{today}').status_code == 200
     assert client.get('/return-today', follow_redirects=False).headers['location'] == f'/?date={today}'
 
@@ -105,7 +106,7 @@ def test_return_today_counts_manual_duration_and_legacy_progress(tmp_path):
     today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
     plan = plan_for(client, today)
     assert client.post(f'/api/daily-execution/{today}/vocabulary', json={'minutes': 15}).status_code == 201
-    assert client.get('/return-today', follow_redirects=False).headers['location'].startswith('/review?')
+    assert client.get('/return-today', follow_redirects=False).headers['location'].startswith('/execute?')
     with connect(tmp_path / 'review.db') as db:
         db.execute('DELETE FROM task_duration_records')
         db.execute('UPDATE tasks SET actual_minutes=0, legacy_actual_minutes=NULL, completed=0, habit_status=NULL')
@@ -113,6 +114,6 @@ def test_return_today_counts_manual_duration_and_legacy_progress(tmp_path):
     for column, value in [('actual_minutes', 3), ('legacy_actual_minutes', 3), ('completed', 1), ('habit_status', 'done')]:
         with connect(tmp_path / 'review.db') as db:
             db.execute(f'UPDATE tasks SET {column}=? WHERE id=?', (value, plan['tasks'][0]['id']))
-        assert client.get('/return-today', follow_redirects=False).headers['location'].startswith('/review?')
+        assert client.get('/return-today', follow_redirects=False).headers['location'].startswith('/execute?')
         with connect(tmp_path / 'review.db') as db:
             db.execute('UPDATE tasks SET actual_minutes=0, legacy_actual_minutes=NULL, completed=0, habit_status=NULL')

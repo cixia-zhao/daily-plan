@@ -125,7 +125,7 @@ def test_stopping_running_and_paused_timers(client, execution):
     assert dump(client) == before
     result(client.post(f"{path}/resume", json=selector), 409)
     redirect = client.get("/return-today", follow_redirects=False)
-    assert redirect.headers["location"] == f"/review?date={day}&scope=daily"
+    assert redirect.headers["location"] == f"/execute?date={day}"
 
     third = start(client, path, tasks[0])
     assert third["focus_group_id"] not in (first["focus_group_id"], second["focus_group_id"])
@@ -520,6 +520,9 @@ def test_carryover_uses_only_capacity_left_after_saved_projects(client, saved_su
     saved_categories = {project["category"] for project in projects}
     initial_tasks = draft(client, next_day)["tasks"]
     assert saved_categories <= {task["category"] for task in initial_tasks}
+    with connect(client.app.state.database_path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO carryovers(task_id,title,category,estimated_minutes) SELECT id,title,category,estimated_minutes FROM tasks WHERE id=?",(projects[0]["task"]["id"],))
     carryover = next(
         item for item in result(client.get("/api/carryovers")) if item["task_id"] == projects[0]["task"]["id"]
     )

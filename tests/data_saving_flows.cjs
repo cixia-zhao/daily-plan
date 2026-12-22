@@ -77,7 +77,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('AI 分析未启用'));
 
   await open();await reflect();await focus.fill('重置后应清理的草稿');
-  await page.locator('.primary-nav [data-nav=today]').click();
+  await page.goto(base+'/?date='+day);
   await page.locator('#reset-day').click();await page.locator('#confirm-accept').click();
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('数据已清空'));
   await page.locator('.primary-nav [data-nav=review]').click();await ready();await reflect();assert.equal(await focus.inputValue(),'');

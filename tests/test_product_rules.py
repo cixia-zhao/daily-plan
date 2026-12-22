@@ -12,13 +12,13 @@ from test_review_workspace import client_for, plan_for
 from test_data_integrity import add
 
 
-def test_learning_daily_goal_uses_effective_not_counted_time(tmp_path):
+def test_learning_daily_goal_uses_total_including_distraction(tmp_path):
     client=client_for(tmp_path)
     day=date.today()-timedelta(days=1)
     task=plan_for(client,day)['tasks'][0]
     assert add(client,day,task,f'{day}T09:00:00',f'{day}T09:10:00','counted_label','counted_game').status_code == 200
     state=client.get(f'/api/daily-execution/{day}').json()
-    assert not next(t for t in state['tasks'] if t['id']==task['id'])['completed']
+    assert next(t for t in state['tasks'] if t['id']==task['id'])['completed']
     assert state['task_execution_board'][0]['total_minutes'] == 10
     assert add(client,day,task,f'{day}T09:10:00',f'{day}T09:20:00').status_code == 200
     assert next(t for t in client.get(f'/api/daily-execution/{day}').json()['tasks'] if t['id']==task['id'])['completed']

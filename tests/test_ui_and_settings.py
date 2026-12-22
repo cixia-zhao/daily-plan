@@ -18,7 +18,7 @@ def test_pages_are_available_and_load_modular_scripts(tmp_path):
     client = make_client(tmp_path)
     expectations = [
         ("/", "生成草稿", "/static/today.js", ["/static/settings.js", "/static/workbench.js"]),
-        ("/execute", "完成与复盘", "/static/execution.js", ["/static/today.js", "/static/settings.js", "/static/workbench.js"]),
+        ("/execute", "待办和习惯", "/static/execution.js", ["/static/today.js", "/static/settings.js", "/static/workbench.js"]),
         ("/review", "本周复盘导航", "/static/review.js", ["/static/today.js", "/static/settings.js", "/static/workbench.js"]),
         ("/weekly", "本周复盘导航", "/static/review.js", ["/static/today.js", "/static/settings.js"]),
         ("/gpt-workbench", "GPT 协作工作台", "/static/workbench.js", ["/static/today.js", "/static/execution.js", "/static/settings.js"]),
@@ -82,7 +82,7 @@ def test_settings_expose_unified_category_catalog(tmp_path):
     assert updated_catalog["custom_guitar"]["default_task_type"] == "daily_goal"
 
 
-def test_today_and_carryover_assets_use_inline_dialogs_without_browser_prompts():
+def test_today_and_routine_assets_use_inline_dialogs_without_browser_prompts():
     shared_js = Path("app/static/app.js").read_text(encoding="utf-8")
     today_js = Path("app/static/today.js").read_text(encoding="utf-8")
     styles = Path("app/static/style.css").read_text(encoding="utf-8")
@@ -97,23 +97,24 @@ def test_today_and_carryover_assets_use_inline_dialogs_without_browser_prompts()
     assert "confirmAction" in shared_js
     assert "window.confirm" not in shared_js and "window.confirm" not in today_js
     assert "prompt(" not in today_js
-    assert "carryover-inline-editor" in today_js
+    assert "carryover-inline-editor" not in today_js
     assert "async function loadPlanForDate" in today_js
     assert "bindSharedCalendarTrigger(dateButton" in today_js
     assert "error.status !== 404" in today_js
-    assert "const zeroMinuteMain = approved && !isSub && Number(task.estimated_minutes) === 0;" in today_js
-    assert "可在执行台开始" in today_js
+    assert 'id="plan-back"' in today and 'id="goal-conflict"' in today
+    assert "开始执行" in today and "进入执行台" not in today
+    assert "clear-target" in today_js and "/goals" in today_js
     assert 'id="open-execution-desk"' in today
-    assert 'id="plan-date-button"' in today
+    assert 'plan_date_button.html' in today
+    assert 'id="plan-date-button"' in Path('app/templates/plan_date_button.html').read_text()
     assert 'type="date"' not in today
-    assert 'id="carryover-button"' in today
-    assert 'id="carryover-popover"' in today
-    assert 'id="carryover-close"' in today
+    assert 'id="light-list"' in today
+    assert 'id="carryover-button"' not in today
+    assert "执行建议" not in today
     assert 'id="confirm-modal"' in base
     assert 'id="calendar-modal"' in base
     assert ".confirm-dialog" in styles
-    assert ".carryover-popover" in styles
-    assert ".carryover-inline-editor" in styles
+    assert ".light-dialog" in Path("app/static/routines.css").read_text()
 
 
 def test_execute_and_review_templates_eliminate_hidden_duplicate_workspaces(tmp_path):
@@ -132,8 +133,8 @@ def test_execute_and_review_templates_eliminate_hidden_duplicate_workspaces(tmp_
     assert 'id="execution-controls"' in review_html
     assert 'id="execution-controls"' in history_html
     assert "window.DailyPlanRecords" in exec_js
-    assert "今日未安排（随时可以开始）" in exec_js
-    assert "collapsedZeroMinuteSubmit" in exec_js
+    assert "今日未安排" in exec_js
+    assert "Light.check" in exec_js
 
 
 def test_weekly_links_keep_dates_and_share_the_review_workspace(tmp_path):
@@ -228,7 +229,7 @@ def test_readonly_get_endpoints_never_mutate_sqlite(tmp_path, timer_state):
         assert resp.status_code in (200, 303), url
         assert dump_db() == before, url
         if url == "/return-today":
-            expected = f"/execute?date={day}" if timer_state == "running" else f"/review?date={day}&scope=daily"
+            expected = f"/execute?date={day}"
             assert resp.headers["location"] == expected
     if timer_state == "overdue":
         execution = client.get(f"/api/daily-execution/{day}").json()

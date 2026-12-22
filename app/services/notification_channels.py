@@ -104,6 +104,7 @@ class PushPlusSender:
 
     def __init__(self, token: str, public_url: str):
         self._token = token
+        self._base = public_url.rstrip("/")
         self._link = html.escape(public_url.rstrip("/") + "/execute", quote=True)
         self._opener = build_opener(ProxyHandler({}), _NoRedirects())
 
@@ -120,10 +121,12 @@ class PushPlusSender:
             return None
         return cls(token, base)
 
-    def send(self, title: str):
+    def send(self, title: str, *, link=None):
+        target = self._link if not link else html.escape(self._base+link if link.startswith("/") else link, quote=True)
+        caption = "打开 Hub" if link and link.startswith("https://") else "打开今日航线"
         payload = {
             "token": self._token, "channel": "wechat", "template": "html",
-            "title": title, "content": f'<p>{html.escape(title)}</p><a href="{self._link}">打开今日航线</a>',
+            "title": title, "content": f'<p>{html.escape(title)}</p><a href="{target}">{caption}</a>',
         }
         request = Request("https://www.pushplus.plus/send", data=json.dumps(payload).encode(),
                           headers={"Content-Type": "application/json"})

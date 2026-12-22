@@ -161,7 +161,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       closeProjectMenu();
       resetRecordsPage();
     }
-    if ((active && !controlsHadActive) || timingPending || !$('#execute-operation-feedback').hidden) {
+    if ((active && !controlsHadActive && !(Light.direct && !recordsOnly && !timingPending)) || timingPending || !$('#execute-operation-feedback').hidden) {
       controlsExpanded = true;
     } else if (
       !pinned
@@ -823,17 +823,18 @@ if (page === 'execute' || $('#execution-overlay')) {
     root.hidden = !task;
     if (!task) return;
     const board = result.task_execution_board?.find(item => item.task_id === task.id);
-    const advancing = Boolean(active && active.task_id === task.id && active.segment_kind === 'effective' && active.included !== false);
+    const advancing = Boolean(active && active.task_id === task.id && (active.segment_kind === 'effective' || active.time_category === 'distraction' || (!active.time_category && active.segment_kind === 'counted_label')) && active.included !== false);
     const deadlineRemaining = Math.max(0, clockLimit(active) - clockSeconds);
     const elapsed = advancing ? Math.min(deadlineRemaining, Math.max(0, (executionClockNow() - clockReceivedAt) / 1000)) : 0;
-    const seconds = Math.max(0, Number(board?.effective_seconds || 0) + elapsed);
+    const seconds = Math.max(0, Number(board?.total_seconds || 0) + elapsed);
+    if (!recordsOnly) Light.tick(task, board, elapsed, advancing, active?.segment_kind === 'effective');
     const target = Math.max(0, Number(task.estimated_minutes || 0) * 60);
     const ratio = target ? Math.min(1, seconds / target) : 0;
     const minutes = seconds > 0 && seconds < 60 ? '小于1' : String(Math.floor(seconds / 60));
     const nameNode = $('#execute-project-name');
     const metricNode = $('#execute-goal-metric');
     if (nameNode) nameNode.textContent = task.title;
-    if (metricNode) metricNode.textContent = `有效 ${minutes}${target ? ` / ${task.estimated_minutes}` : ''} 分`;
+    if (metricNode) metricNode.textContent = `总计 ${minutes}${target ? ` / ${task.estimated_minutes}` : ''} 分`;
     const switcher = $('#execute-project-switcher');
     if (switcher) switcher.setAttribute('aria-label', `切换项目，当前为${task.title}`);
     $('#execute-goal-status').textContent = !target ? '未设目标' : ratio >= 1 ? '已达目标' : `${Math.floor(ratio * 100)}%`;
@@ -854,10 +855,10 @@ if (page === 'execute' || $('#execution-overlay')) {
             ? '已停止'
             : active.included === false
               ? '当前段未计入有效'
-              : advancing
+              : advancing && active.segment_kind === 'effective'
                 ? (activeGroupCount > 1 ? `有效计时中　续接第 ${activeGroupCount} 段` : '有效计时中')
                 : active.time_category === 'distraction' || (!active.time_category && active.segment_kind === 'counted_label')
-                  ? '分心中　进度保留'
+                  ? '分心中　计入总计'
                   : active.time_category === 'external'
                     ? '外部打断中　进度保留'
                     : '休息／事务中　进度保留';
@@ -871,7 +872,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const track = $('#execute-goal-track');
     track.toggleAttribute('hidden', !target);
     track.setAttribute('aria-valuenow', String(Math.floor(ratio * 100)));
-    track.setAttribute('aria-valuetext', `${task.title}，今日有效${minutes}分，目标${task.estimated_minutes}分${ratio >= 1 ? '，已达目标' : ''}`);
+    track.setAttribute('aria-valuetext', `${task.title}，今日总计${minutes}分，目标${task.estimated_minutes}分${ratio >= 1 ? '，已达目标' : ''}`);
     $('#execute-goal-fill').style.strokeDashoffset = String(100 - ratio * 100);
     $('#execute-goal-fill').style.opacity = ratio > 0 ? '1' : '0';
     resizeGoalBorder();
@@ -1079,7 +1080,6 @@ if (page === 'execute' || $('#execution-overlay')) {
       collapsedZeroMain: true,
       collapsedSub: true,
       expandedLabelBucket: null,
-      collapsedZeroMinuteSubmit: true,
       effectiveLabelSelections: {},
       expandedTaskDetails: {},
       effectivePickerTaskId: null,
@@ -1156,14 +1156,6 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   function taskBoardSummary(taskId) {
     return executionState?.task_execution_board?.find(item => String(item.task_id) === String(taskId)) || null;
-  }
-
-  function visibleExecutionSubmitTasks(tasks) {
-    return tasks.filter(task => Number(task.estimated_minutes) > 0 || Number(task.actual_minutes || 0) > 0);
-  }
-
-  function collapsedExecutionSubmitTasks(tasks) {
-    return tasks.filter(task => Number(task.estimated_minutes) === 0 && Number(task.actual_minutes || 0) === 0);
   }
 
   function chooseVocabularySource() {
@@ -1601,6 +1593,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const categoryTitle = meta.title;
     const active = executionState?.active_segment?.task_id === task.id;
     const selected = selectedExecutionTask();
+    const pausable = active && executionState.active_segment.segment_kind === 'effective';
     const selectedClass = selected && String(selected.id) === String(task.id) ? 'selected' : '';
     const effectiveLabels = effectiveLabelsForTask(task.id);
     const selectedLabelId = selectedEffectiveLabelId(task.id);
@@ -1627,20 +1620,15 @@ if (page === 'execute' || $('#execution-overlay')) {
             <h3>${PlanVisuals.symbol(task.category)}<span>${esc(task.title)}</span></h3>
             ${task.title !== categoryTitle ? `<p class="muted">${esc(categoryTitle)}</p>` : ''}
           </div>
-          <div class="execution-task-actions">${meta.supports_word_count ? '<button class="ghost-button word-count-open" type="button">记词数</button>' : ''}<button class="primary task-start-button" type="button" aria-expanded="${picking}" aria-controls="effective-start-${task.id}" aria-label="开始有效时间${esc(startLabelSuffix)}">开始<span class="task-start-detail">${esc(startLabelSuffix)}</span></button></div>
+          <div class="execution-task-actions">${meta.supports_word_count ? '<button class="ghost-button word-count-open" type="button">记词数</button>' : ''}<button class="primary task-start-button" type="button" aria-expanded="${picking}" aria-controls="effective-start-${task.id}" aria-label="${pausable?'切换细分':'开始有效时间'}${esc(startLabelSuffix)}">${pausable?'细分':'开始'}<span class="task-start-detail">${esc(startLabelSuffix)}</span></button>${pausable?'<button type="button" class="ghost-button route-pause">暂停</button>':''}</div>
           ${startPicker}
         </div>
         <div class="execution-task-meta">
-          <span>计划 ${task.estimated_minutes} 分</span>
-          <span>有效 ${task.actual_minutes || 0} 分</span>
-          <span>总计 ${board ? formatMinutes(board.total_minutes, board.total_seconds) : '0 分'}</span>
+          ${Light.rail(task, board)}
           ${meta.supports_word_count ? `<span class="word-count-summary">${executionState.vocabulary_counts ? `新学 ${executionState.vocabulary_counts.new_words}　复习 ${executionState.vocabulary_counts.review_words}` : ''}</span>` : ''}
         </div>
         <div id="execution-details-${task.id}" class="execution-task-details" ${expanded ? '' : 'hidden'}>
           ${task.source === 'hub' && task.completion_criteria ? `<p class="hub-task-goal">${esc(task.completion_criteria)}</p>` : ''}
-          <div class="task-type-controls"><label>事项类型<select class="execute-task-type">${taskTypeOptions(task.task_type)}</select></label>
-            ${task.task_type === 'habit' ? `<label>当天状态<select class="habit-status"><option value="">未记录</option>${['done', 'missed', 'rest'].map(value => `<option value="${value}" ${task.habit_status === value ? 'selected' : ''}>${habitStatusLabel(value)}</option>`).join('')}</select></label>` : ''}
-          </div>
           ${inlineLabelPicker}
         </div>
       </article>
@@ -1652,7 +1640,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       <section class="execution-task-section" data-execution-section="${sectionKey}">
         <button class="ghost-button execution-section-toggle" type="button" data-section-key="${sectionKey}" aria-expanded="${String(!collapsed)}">
           <span>${title}</span>
-          <small>${description}</small>
+          <small>${description} ${uiIcon(collapsed ? 'down' : 'up')}</small>
         </button>
         <div class="execution-task-section-body ${collapsed ? 'hidden' : ''}">
           ${tasks.map(task => executionTaskCardHtml(task)).join('')}
@@ -1817,6 +1805,9 @@ if (page === 'execute' || $('#execution-overlay')) {
         openEffectiveLabelEditor(Number(button.closest('.execution-task-card').dataset.executionTaskId));
       };
     });
+    $$('.route-pause',root).forEach(button=>{
+      button.onclick=event=>{event.stopPropagation();$('#execute-pause').click();};
+    });
     $$('.task-start-button', root).forEach(button => {
       button.onclick = event => {
         event.stopPropagation();
@@ -1878,71 +1869,15 @@ if (page === 'execute' || $('#execution-overlay')) {
     });
   }
 
-  function executionSubmitCardHtml(task) {
-    const canComplete = task.task_type !== 'habit';
-    const disabled = !canComplete ? 'disabled' : '';
-    const board = (executionState?.task_execution_board || []).find(item => Number(item.task_id) === Number(task.id));
-    const totalMinutes = Number(board?.total_minutes || task.actual_minutes || 0);
-    const summary = task.is_sub
-      ? `<span>有效 ${task.actual_minutes || 0} 分</span><span>总计 ${totalMinutes} 分</span><span>${task.task_type === 'habit' ? habitStatusLabel(task.habit_status) : task.completed ? '已完成' : '未完成'}</span>`
-      : `<span>计划 ${task.estimated_minutes} 分</span><span>有效 ${task.actual_minutes || 0} 分</span><span>总计 ${totalMinutes} 分</span>`;
-    return `
-      <article class="task-card ${task.completed ? 'completed' : ''}" data-submit-task-id="${task.id}">
-        <input class="task-check execute-submit-check" type="checkbox" ${task.completed ? 'checked' : ''} ${disabled} aria-label="完成任务">
-        <div class="task-content">
-          <div class="task-title-row"><strong>${esc(task.title)}</strong></div>
-          <div class="task-meta submit-task-meta"><span>${esc(categoryMeta(task.category).title)}</span>${summary}${task.task_type === 'habit' ? `<span>${habitStatusLabel(task.habit_status)}</span>` : ''}</div>
-        </div>
-      </article>
-    `;
-  }
-
-  function bindExecutionSubmitEvents(root) {
-    $$('.execute-submit-check', root).forEach(checkbox => {
-      checkbox.onchange = async () => {
-        const card = checkbox.closest('[data-submit-task-id]');
-        try {
-          const updated = await executionApi(`/api/tasks/${card.dataset.submitTaskId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ completed: checkbox.checked }),
-          });
-          const task = executionState.plan.tasks.find(item => String(item.id) === String(card.dataset.submitTaskId));
-          Object.assign(task, updated);
-          card.classList.toggle('completed', updated.completed);
-        } catch (error) {
-          checkbox.checked = !checkbox.checked;
-          toast(error.message);
-        }
-      };
-    });
-  }
-
   function renderExecutionSubmitList() {
     if (recordsOnly) return;
-    const list = $('#execute-submit-list');
-    const zeroGroup = $('#execute-submit-zero-group');
-    const zeroToggle = $('#execute-submit-zero-toggle');
-    const zeroList = $('#execute-submit-zero-list');
-    if (!list || !zeroGroup || !zeroToggle || !zeroList) return;
-    const tasks = executionState?.plan?.tasks || [];
-    const visibleTasks = visibleExecutionSubmitTasks(tasks);
-    const hiddenZeroMinuteTasks = collapsedExecutionSubmitTasks(tasks);
-
-    list.innerHTML = visibleTasks.map(executionSubmitCardHtml).join('');
-    bindExecutionSubmitEvents(list);
-
-    if (!hiddenZeroMinuteTasks.length) {
-      zeroGroup.classList.add('hidden');
-      zeroList.innerHTML = '';
-      return;
-    }
-
-    zeroGroup.classList.remove('hidden');
-    zeroToggle.textContent = `${executionUiState.collapsedZeroMinuteSubmit ? '展开' : '收起'}今日原计划为 0 分的项目（${hiddenZeroMinuteTasks.length} 项）`;
-    zeroToggle.setAttribute('aria-expanded', String(!executionUiState.collapsedZeroMinuteSubmit));
-    zeroList.classList.toggle('hidden', executionUiState.collapsedZeroMinuteSubmit);
-    zeroList.innerHTML = hiddenZeroMinuteTasks.map(executionSubmitCardHtml).join('');
-    bindExecutionSubmitEvents(zeroList);
+    const planned = executionState.tasks.filter(t=>!t.is_sub && t.estimated_minutes>0);
+    $('#goal-check').innerHTML = '核对完成情况<small>'+planned.filter(t=>t.completed).length+' / '+planned.length+'</small>'+uiIcon('down');
+    $('#goal-check').onclick = () => Light.check(executionState, async (id, payload) => {
+      const result = await executionApi('/api/tasks/' + id + '/check', {method:'POST',body:JSON.stringify(payload)});
+      renderExecutionState(result);
+      return result;
+    });
   }
 
   function renderExecutionTasks() {
@@ -1974,7 +1909,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     if (zeroMinuteMainTasks.length) {
       sections.push(executionTaskSectionHtml(
         'zero-main',
-        '今日未安排（随时可以开始）',
+        '今日未安排',
         `${zeroMinuteMainTasks.length} 项`,
         zeroMinuteMainTasks,
         zeroMainCollapsed,
@@ -2002,21 +1937,6 @@ if (page === 'execute' || $('#execution-overlay')) {
     updateTimingControls();
     $$('.word-count-open', list).forEach(button => {
       button.onclick = event => { event.stopPropagation(); openWordCounts(); };
-    });
-    $$('.execute-task-type, .habit-status', list).forEach(input => {
-      input.onchange = async () => {
-        if (!input.value) return;
-        const taskId = input.closest('[data-execution-task-id]').dataset.executionTaskId;
-        try {
-          await executionApi(`/api/tasks/${taskId}`, {
-            method: 'PATCH',
-            body: JSON.stringify(input.classList.contains('habit-status') ? { habit_status: input.value } : { task_type: input.value }),
-          });
-          await loadExecution();
-        } catch (error) {
-          toast(error.message);
-        }
-      };
     });
   }
 
@@ -2237,7 +2157,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       const emptyMessage = $('#execute-empty-message');
       const executePanel = $('#execute-panel');
       const submitPanel = $('#execute-submit-panel');
-      const enterReview = $('#enter-review');
+
       if (executePanel) {
         executePanel.hidden = executionTab !== 'courses';
         executePanel.classList.toggle('hidden', !runnable);
@@ -2246,7 +2166,6 @@ if (page === 'execute' || $('#execution-overlay')) {
         submitPanel.classList.toggle('hidden', !runnable);
         submitPanel.hidden = executionTab !== 'complete';
       }
-      if (enterReview) enterReview.disabled = !runnable;
       if (emptyPanel) emptyPanel.classList.toggle('hidden', runnable);
       if (!result?.plan) {
         if (emptyMessage) emptyMessage.textContent = '当前日期还没有计划。先回今天页生成并确认清单。';
@@ -2416,7 +2335,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const form = $('#temporary-form');
     const catalogEntries = Object.entries(settings?.category_catalog || {});
     const entries = catalogEntries.length
-      ? catalogEntries.map(([key, meta]) => [key, meta.title])
+      ? catalogEntries.filter(([,meta]) => meta.default_task_type !== "habit").map(([key, meta]) => [key, meta.title])
       : Object.entries(settings?.task_titles || {});
     form.category.innerHTML = entries.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('');
     form.task_type.value = categoryMeta(form.category.value).default_task_type;
@@ -2739,28 +2658,40 @@ if (page === 'execute' || $('#execution-overlay')) {
   }
 
   if (!recordsOnly) {
-    const zeroToggle = $('#execute-submit-zero-toggle');
-    if (zeroToggle) {
-      zeroToggle.onclick = () => {
-        executionUiState.collapsedZeroMinuteSubmit = !executionUiState.collapsedZeroMinuteSubmit;
-        renderExecutionSubmitList();
-      };
-    }
-    const enterReview = $('#enter-review');
-    if (enterReview) {
-      enterReview.onclick = () => {
-        if (enterReview.disabled) return;
-        window.location.href = `/review?date=${encodeURIComponent(dateInput.value)}`;
-      };
-    }
+    renderPlanDateButton(dateInput.value);
+    const calendarButton=$('#plan-date-button');
+    bindSharedCalendarTrigger(calendarButton,()=>dateInput.value,day=>{
+      if(day!==dateInput.value) location.assign('/?date='+encodeURIComponent(day));
+    },'选择计划日期');
+    calendarButton.disabled=false;
     const sectionTabs = $('.execution-section-tabs');
     if (sectionTabs) {
       PlanUI.tabs(sectionTabs, tab => {
         executionTab = tab.id === 'execution-complete-tab' ? 'complete' : 'courses';
       });
     }
+    const origin=history.state?.planOrigin;
+    $('.day-line a').href='/?view=plan&date='+dateInput.value;
+    $('.day-line a').addEventListener('click',event=>{
+      if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      history.replaceState({...history.state,planOrigin:{day:dateInput.value,tab:executionTab,y:scrollY}},'');
+    });
+    const lightReady=Light.load(dateInput.value);
+    if (Light.direct || origin?.day===dateInput.value && origin.tab==='complete') $('#execution-complete-tab').click();
+    async function restoreOrigin(){
+      const saved=history.state?.planOrigin;
+      if(saved?.day!==dateInput.value)return;
+      history.replaceState({...history.state,planOrigin:null},'');
+      if(!pinnedControls()&&controlsExpanded)closeExecutionControls();
+      await lightReady;
+      requestAnimationFrame(()=>scrollTo({top:saved.y,behavior:'instant'}));
+    }
+    window.addEventListener('pageshow',event=>{
+      if(event.persisted)Promise.all([loadExecution(),Light.load(dateInput.value)]).then(restoreOrigin).catch(e=>toast(e.message));
+    });
     Promise.all([ensureSettings(), ensureNotificationsStatus()])
       .then(() => loadExecution())
+      .then(restoreOrigin)
       .then(() => window.PlanHubBridge?.openExecutionImport({
         send: executionApi,
         saved(result, mode, item) {

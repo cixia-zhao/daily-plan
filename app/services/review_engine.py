@@ -5,15 +5,14 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta
 
+from . import routines
 from app.services.catalog import VOCABULARY_WORD_LABEL_ID, default_task_type_for, get_category_meta
 from app.services.clock import now_iso, today_date, today_iso
 from app.services.execution_engine import (
     aggregate_execution_board,
     compute_task_progress,
     execution_records,
-    get_paused_segment,
     has_saved_execution,
-    list_execution_segments,
     serialize_execution_segment_row,
     vocabulary_counts,
 )
@@ -130,6 +129,26 @@ def _assemble_daily_review(
     }
 
 
+
+
+def add_progress(data, calendar):
+    items = calendar.project(date.fromisoformat(data["date"]))
+    data["routine_counts"] = routines.counts(items)
+    data["routines"] = [{k:x[k] for k in ("id","title","kind","status","weekly_goal","week_count","schedule_type","hub_item_id")} for x in items]
+    boards = {b["task_id"]: b for b in data["task_execution_board"]}
+    data["routes"] = [
+        dict(title=t["title"], planned=t["estimated_minutes"], completed=bool(t["completed"]),
+             total=boards.get(t["id"],{}).get("total_minutes",0),
+             effective=boards.get(t["id"],{}).get("effective_minutes",0),
+             perfect=boards.get(t["id"],{}).get("perfect",False))
+        for t in data.pop("_projected_tasks") if t["estimated_minutes"] or t["id"] in boards
+    ]
+
+
+def routine_text(counts):
+    return "　".join(f"{label} {counts[k]['done']} / {counts[k]['total']}" for k,label in (("todo","待办"),("habit","习惯"))) if counts else ""
+
+
 def serialize_daily_review(connection, plan_date: str) -> dict:
     plan = connection.execute("SELECT * FROM plans WHERE plan_date=?", (plan_date,)).fetchone()
     review = connection.execute(
@@ -146,7 +165,7 @@ def serialize_daily_review(connection, plan_date: str) -> dict:
     records = execution_records(connection, plan_date) if plan else []
     vocab = vocabulary_counts(connection, plan_date)
     result = _assemble_daily_review(plan_date, plan, raw_tasks, records, review, vocab)
-    result.pop("_projected_tasks", None)
+    add_progress(result, routines.Calendar(connection,date.fromisoformat(plan_date)))
     return result
 
 
@@ -218,6 +237,7 @@ def serialize_daily_reviews_range(connection, start: date, end: date) -> list[di
     }
 
     output: list[dict] = []
+    calendar = routines.Calendar(connection,end)
     total_days = (end - start).days + 1
     for offset in range(total_days):
         day_iso = (start + timedelta(days=offset)).isoformat()
@@ -232,7 +252,7 @@ def serialize_daily_reviews_range(connection, start: date, end: date) -> list[di
             reviews_by_date.get(day_iso),
             vocab_by_date.get(day_iso),
         )
-        assembled.pop("_projected_tasks", None)
+        add_progress(assembled, calendar)
         output.append(assembled)
     return output
 
@@ -381,7 +401,7 @@ def compute_weekly_metrics(connection, start: date, end: date, days: list[dict] 
 
 def build_weekly_snapshot(connection, start: date, end: date, *, prefetched_days: list[dict] | None = None) -> dict:
     days = prefetched_days if prefetched_days is not None else serialize_daily_reviews_range(connection, start, end)
-    return compute_weekly_metrics(connection, start, end, days) | {"days": days}
+    return compute_weekly_metrics(connection, start, end, days) | {"days": days, "routine_summary": routines.summarize(routines.Calendar(connection,end),start,min(end,today_date()))}
 
 
 def compare_projects(current: list[dict], previous: list[dict]) -> list[dict]:
@@ -587,6 +607,7 @@ def build_chatgpt_prompt(snapshot: dict, deepseek_analysis: dict | None, export_
     lines = [
         export_template,
         "",
+        routine_text(snapshot.get("routine_summary",{}).get("counts")),
         f"周范围：{snapshot['start_date']} 到 {snapshot['end_date']}",
         f"主任务完成率：{round(snapshot['completion_rate'] * 100)}%",
         f"主任务完成数：{snapshot['completed_count']} / {snapshot['task_count']}",
@@ -670,6 +691,7 @@ def build_daily_gpt_prompt(
         export_template,
         "",
         f"日期：{plan_date}",
+        routine_text(daily_data.get("routine_counts")),
         f"计划状态：{daily_data['status_label']}",
         f"主任务完成：{daily_data['main_completed_count']} / {daily_data['main_task_count']}",
         f"主任务分钟：计划 {daily_data['main_planned_minutes']} / 实际 {daily_data['main_actual_minutes']}",
@@ -899,25 +921,5 @@ def resolve_return_today_url(connection, today: str | None = None) -> str:
     """只读判定『回到今天』跳转目标，供页面路由直接调用，避免路由层混入复杂多表 SQL。"""
     day = today or today_iso()
     plan = connection.execute("SELECT id, status FROM plans WHERE plan_date=?", (day,)).fetchone()
-    segments = list_execution_segments(connection, day)
-    running = any(segment["ended_at"] is None for segment in segments)
-    recorded = bool(segments) or connection.execute(
-        """SELECT 1 FROM vocabulary_daily_counts WHERE plan_date=?
-           UNION ALL SELECT 1 FROM task_duration_records r JOIN tasks t ON t.id=r.task_id
-               JOIN plans p ON p.id=t.plan_id WHERE p.plan_date=?
-           UNION ALL SELECT 1 FROM tasks t JOIN plans p ON p.id=t.plan_id
-               WHERE p.plan_date=? AND (t.actual_minutes>0 OR t.legacy_actual_minutes>0
-                   OR t.habit_status IS NOT NULL OR t.completed=1)
-           LIMIT 1""",
-        (day, day, day),
-    ).fetchone()
-    if running or get_paused_segment(connection, day):
-        target = "/execute"
-    elif recorded:
-        target = "/review"
-    elif plan and plan["status"] in ("approved", "submitted"):
-        target = "/execute"
-    else:
-        target = "/"
-    suffix = "&scope=daily" if target == "/review" else ""
-    return f"{target}?date={day}{suffix}"
+    target = "/execute" if plan and plan["status"] in ("approved", "submitted") else "/"
+    return f"{target}?date={day}"

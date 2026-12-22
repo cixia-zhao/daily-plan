@@ -53,7 +53,9 @@ def verify_http(release):
         assert health is not None and health.status_code==200,'健康接口或会话验收失败'
         data=health.json()
         assert data['mode']=='production' and Path(data['database_path']).resolve()==DB
-        for path in ['/','/execute','/review','/settings','/gpt-workbench','/more']:
+        home = client.get('/')
+        assert home.status_code in (200,303)
+        for path in ['/?view=plan','/execute','/review','/settings','/gpt-workbench','/more']:
             response=client.get(path);assert response.status_code==200,path
             assert 'UI 预览' not in response.text
         static_files = sorted(path.relative_to(release/'app/static').as_posix() for path in (release/'app/static').rglob('*') if path.is_file() and path.suffix in ('.css','.js','.png','.svg','.ico','.html'))
@@ -64,7 +66,7 @@ def verify_http(release):
         response=client.get('/execute?date=2026-10-22')
         assert response.status_code==200 and 'data-page="execution-history"' in response.text
         assert 'id="calendar-modal"' not in response.text
-        today=client.get('/').text
+        today=client.get('/?view=plan').text
         assert 'id="plan-jump-today"' in today and 'id="plan-date-button"' in today
         review=client.get('/review').text
         assert 'id="calendar-modal"' not in review and 'id="review-week-steps"' in review
@@ -78,6 +80,10 @@ def verify_http(release):
         assert parse_qs(location.query)['date']==[current_day]
         with sqlite3.connect(f'file:{DB}?mode=ro',uri=True) as database:
             running=database.execute('SELECT 1 FROM task_execution_segments WHERE plan_date=? AND ended_at IS NULL LIMIT 1',(current_day,)).fetchone()
+        if location.path=='/execute':
+            assert home.status_code==303 and home.headers['location']==destination.headers['location']
+        else:
+            assert home.status_code==200 and 'id="plan-date-button"' in home.text
         if running:assert location.path=='/execute','正在计时必须回执行页'
         if location.path=='/review':assert parse_qs(location.query)['scope']==['daily']
         assert 'surfaces.css' in today
@@ -101,7 +107,7 @@ def verify_http(release):
         timer_checks=client.get('/api/timer-checks')
         assert timer_checks.status_code==200 and timer_checks.headers['cache-control']=='no-store'
         assert isinstance(timer_checks.json()['items'],list)
-        assert all('id="timer-check-dialog"' in client.get(path).text for path in ('/','/execute','/review'))
+        assert all('id="timer-check-dialog"' in client.get(path).text for path in ('/?view=plan','/execute','/review'))
         paths=client.get('/openapi.json').json()['paths']
         assert '/api/hub/schedule' in paths and '/api/hub/import' in paths
         hub_schedule=client.get('/api/hub/schedule')
@@ -126,6 +132,12 @@ def verify_http(release):
         assert 'auto-stop-dialog' in client.get('/execute').text
         assert 'execution-records-page' in client.get('/execute').text
         execution=client.get('/execute').text
+        assert 'id="plan-date-button"' in execution and 'id="calendar-modal"' in execution
+        assert 'id="goal-check"' in execution and 'id="plan-back"' in today
+        assert 'id="routine-week"' in review and 'id="routine-daily"' in review
+        assert '/api/daily-plans/{plan_date}/goals' in paths
+        routines=client.get('/api/routines')
+        assert routines.status_code==200 and isinstance(routines.json()['items'],list)
         assert 'today.js' in today and 'execution.js' in execution
         assert 'settings.js' in client.get('/settings').text
         assert 'workbench.js' in client.get('/gpt-workbench').text
@@ -151,6 +163,7 @@ def verify_http(release):
             assert {'request_json','original_state_json'}<=correction_columns
         assert 'rel="manifest"' in today and 'viewport-fit=cover' in today
     with httpx.Client(base_url='http://127.0.0.1:8000',timeout=10,trust_env=False) as client:
+        assert client.get('/api/routines').status_code==401
         private=client.get('/api/settings');assert private.status_code==401 and private.headers['cache-control']=='no-store'
         assert client.get('/api/hub/schedule').status_code==401
         assert client.get('/api/timer-checks').status_code==401

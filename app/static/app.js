@@ -158,11 +158,15 @@ async function api(path, options = {}) {
   }
   if (!response.ok) {
     if (response.status >= 500) window.dispatchEvent(new Event('app-network-error'));
+    let conflict;
     let detail = '操作失败';
     try {
       const payload = await response.json();
       const rawDetail = payload?.detail;
-      if (Array.isArray(rawDetail) && rawDetail.length) {
+      if (response.status===409 && rawDetail?.message) {
+        detail=rawDetail.message;
+        conflict=rawDetail;
+      } else if (Array.isArray(rawDetail) && rawDetail.length) {
         detail = rawDetail.map(item => item?.msg || item?.message || '').find(Boolean) || detail;
       } else if (typeof rawDetail === 'string' && rawDetail.trim()) {
         detail = rawDetail;
@@ -170,6 +174,7 @@ async function api(path, options = {}) {
     } catch {}
     const error = new Error(detail);
     error.status = response.status;
+    error.conflict = conflict;
     throw error;
   }
   return response.json();
@@ -518,6 +523,14 @@ async function openCalendar(options) {
   modal.setAttribute('aria-hidden', 'false');
   document.body.classList.add('modal-open');
   await renderCalendarMonth();
+}
+
+function renderPlanDateButton(value){
+  const [year,month,day]=value.split('-');
+  const weekday=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',weekday:'short'}).format(new Date(value+'T12:00:00+08:00'));
+  $('#plan-date-caption').textContent=`${year}　${weekday}`;
+  $('#plan-date-label').textContent=`${Number(month)}月${Number(day)}日`;
+  $('#plan-date-button').setAttribute('aria-label', '选择日期，当前 '+formatDateLabel(value));
 }
 
 async function bindSharedCalendarTrigger(button, getSelectedDate, onSelect, title) {

@@ -25,7 +25,7 @@ def test_custom_project_full_lifecycle_order_and_history_unchanged(tmp_path, mon
     day=str(date.today());r=client.post('/api/daily-plans/draft',json={'date':day,'energy':'normal','day_type':'normal','target_minutes':{category:60}})
     assert r.status_code==201,r.text
     plan=r.json();main=[t for t in plan['tasks'] if not t['is_sub']]
-    assert [t['category'] for t in main]==[category,'english','math','rehab']
+    assert [t['category'] for t in main]==[category,'english','math']
     assert not any(t['category']=='computer' for t in plan['tasks'])
     guitar=main[0];assert guitar['title']=='吉他' and guitar['estimated_minutes']==60
     # 自定义清单可保存，不再强制塞入三门考试科目。
@@ -43,7 +43,7 @@ def test_custom_project_full_lifecycle_order_and_history_unchanged(tmp_path, mon
     assert client.post(f'/api/daily-execution/{day}/stop').status_code==200
     review=client.get(f'/api/daily-review/{day}').json()
     assert any(t['category']==category and t['effective_minutes']>=20 for t in review['task_execution_board'])
-    assert not next(t for t in client.get(f'/api/daily-plans/{day}').json()['tasks'] if t['category']==category)['completed']
+    assert next(t for t in client.get(f'/api/daily-plans/{day}').json()['tasks'] if t['category']==category)['completed']
     week=client.get(f'/api/weekly-review?anchor_date={day}').json()
     assert any(t['category']==category for t in week['task_distribution'])
     assert set_projects(client,['english','math']).status_code==200
