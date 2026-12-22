@@ -2,16 +2,21 @@
 
 ## 已验证的生产版本
 
-| 项目 | 2026-12-19 发布记录 |
+| 项目 | 2026-12-22 发布记录 |
 | --- | --- |
 | 站点 | [今日航线](https://120.55.53.215/) |
-| 应用提交 | `b4c97dcb0873fea1cde4e8c0d1c0b0cf6f0f2aa8` |
-| 上一版 | `e0bfaacb2c08726c11a01c1500b0f2339cd9be78` |
-| 发布前备份 | `/var/backups/daily-plan/predeploy-pwa-b4c97dc-20261219-232905.db` |
-| 发布结果 | `/var/backups/daily-plan/deployment-pwa-b4c97dc-20261219-232905.json` |
-| 通知 | 发布时使用 ntfy，随后切换为 [PushPlus](docs/pushplus.md)，独立验收确认 `channel=pushplus`。 |
+| 应用提交 | `3e8866c79c82778f24505e8e861599d085059143` |
+| 上一版 | `b4c97dcb0873fea1cde4e8c0d1c0b0cf6f0f2aa8` |
+| 发布前备份 | `/var/backups/daily-plan/predeploy-pwa-3e8866c-20261222-165135.db` |
+| 发布结果 | `/var/backups/daily-plan/deployment-pwa-3e8866c-20261222-165135.json` |
+| 通知 | 保留 [PushPlus](docs/pushplus.md)，独立验收确认 `channel=pushplus`，未发送测试通知。 |
 
-服务器隔离测试 280 项通过，备份副本两次迁移后原字段值、完整性和外键检查通过。发布后核验 6 个受保护页面和 40 项静态资源。另用临时库验证 6 种中断均重置连续学习时长。
+本地与服务器各通过 292 项隔离测试。备份副本两次迁移通过，原字段值不变，完整性及外键正常。默认习惯为运动与睡眠，未导入预览数据。生产迁移与验证副本逐表相同。发布后独立验收 6 个受保护页面和 42 个静态资源，外网 HTTPS、登录跳转与未登录 API 拦截正常。未更改生产环境配置。
+
+## 发布校验值
+
+- 源码归档 SHA256 为 `e09bef96ac00bb7bc912f6c700920d2e27486195e70d93ea6c000be74b319ee4`。
+- 离线依赖 SHA256 为 `ab250f45e4a5e54ffa8bea41e56b6deb2768b13f453f99dcc5896f5dfe96c228`。
 
 ## 发布
 
