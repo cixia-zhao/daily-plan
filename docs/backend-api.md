@@ -100,6 +100,7 @@
 - GET `/api/mcp/period-trends?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` 接受 1 到 366 天，返回逐日统计、有效时间占比、按小时拆分的分心分钟和习惯达成情况。
 - GET `/api/mcp/day-timeline?date=YYYY-MM-DD` 单独返回时间段与没有起止时间的分钟记录。
 - POST `/api/mcp/routines-bundle` 默认预检。实际提交必须设置 `dry_run=false` 和唯一 `idempotency_key`。同键同请求返回原结果，内容不同返回 409。支持 `rules`、`todos` 和按编号设置的 `enabled`，不允许操纵计时或覆盖计划。
+- 编辑今天及未来的独立一次性待办时，传原 `id` 与 `rule`，只修改明确提供的字段。预演返回 `previous_title`、`had_detail`、`changed_fields`、提醒、日期和 `revision`。提交由网关附上 `expected`，键为 ID 字符串，值为原预演版本。写锁内重新核对，过期返回 409。保留打卡和未指定字段，禁止移动已处理事项、编辑过去事项、关联 Hub 或跨类型转换。周期更新沿用完整规则。
 
 以下示例只预检。
 

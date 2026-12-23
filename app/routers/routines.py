@@ -2,6 +2,7 @@ from collections import Counter
 from uuid import UUID
 from datetime import date, timedelta
 import json
+from hashlib import sha256
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Query
@@ -211,12 +212,51 @@ def correct(task_id:int, payload:Correction, request:Request):
         return engine.build_execution_payload(db,day)
 
 
+class BundleRule(rules.Rule):
+    # Only existing once_date todos may omit title.
+    title: str | None = Field(None, min_length=1, max_length=200)
+
+
+class BundleSave(Save):
+    rule: BundleRule
+
+
 class Bundle(Input):
     dry_run: bool = True
     idempotency_key: str | None = Field(None,min_length=1,max_length=128)
-    rules: list[Save] = Field(default_factory=list,max_length=100)
+    expected: dict[int, str] = Field(default_factory=dict, max_length=100)
+    rules: list[BundleSave] = Field(default_factory=list,max_length=100)
     todos: list[str] = Field(default_factory=list,max_length=100)
     enabled: dict[int,bool] = Field(default_factory=dict,max_length=100)
+
+
+def edit_once(db, rid, today, old, rule, body):
+    if (old["kind"], old["schedule_type"], rule.kind, rule.schedule_type) != (
+            "todo", "once_date", "todo", "once_date"):
+        raise HTTPException(422, "不能在一次性待办和其他规则之间转换")
+    if old["anchor_date"] < today.isoformat():
+        raise HTTPException(422, "不能覆盖历史待办")
+    fields = rule.model_dump(mode="json", exclude_unset=True)
+    # Rule.check normalizes from_completion=False even when absent in the request.
+    fields.pop("from_completion", None)
+    allowed = {"kind", "schedule_type", "title", "detail", "anchor_date", "remind_time", "push_title", "enabled"}
+    if fields.keys() - allowed or not fields.keys() - {"kind", "schedule_type"} or fields.get("title", "") is None:
+        raise HTTPException(422, "请只填写一次性待办需要修改的字段")
+    if db.execute("SELECT 1 FROM routine_days WHERE rule_id=? AND day=? AND override IS NOT NULL",
+                  (rid, today.isoformat())).fetchone():
+        raise HTTPException(409, "存在单日覆盖，请先在网页核对")
+    current = {k:old[k] for k in rules.Rule.model_fields}
+    updated = rules.Rule.model_validate(current | fields)
+    if updated.anchor_date < today or (old["status"] != "pending" and updated.anchor_date.isoformat() != old["anchor_date"]):
+        raise HTTPException(422, "不能改到过去或移动已处理的待办")
+    # Recheck the preview under the commit lock, including omitted fields.
+    revision = sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+    if not body.dry_run and body.expected.get(rid) != revision:
+        raise HTTPException(409, "待办已变化，请重新预演")
+    changed = sorted(k for k, v in fields.items() if current[k] != v)
+    return updated, {"changed_fields":changed, "revision":revision, "previous_title":old["title"], "status":old["status"],
+                     "had_detail":bool(old["detail"]), "anchor_date":updated.anchor_date.isoformat(),
+                     "remind_time":updated.remind_time, "push_title":updated.push_title}
 
 
 @router.post("/mcp/routines-bundle")
@@ -235,12 +275,17 @@ def bundle(body: Bundle, request: Request):
                 return json.loads(row["result"])
         today = clock.today_date()
         actions = list(body.rules)
+        ids = [a.id for a in actions if a.id] + list(body.enabled)
+        if len(ids) != len(set(ids)):
+            raise HTTPException(422, "同批不得重复修改同一事项")
         for title in body.todos:
             if not title.strip() or len(title)>200:
                 raise HTTPException(422,"待办名称应在 1 至 200 字之间")
             actions.append(Save(rule=rules.Rule(title=title)))
         for rid,enabled in body.enabled.items():
             old = rules.lookup(db,rid,today,all_rules=True)
+            if old["schedule_type"] == "once_date":
+                raise HTTPException(422, "暂停和恢复仅适用于周期规则")
             spec = rules.Rule(**{k:old[k] for k in rules.Rule.model_fields})
             actions.append(Save(id=rid,rule=spec.model_copy(update={"enabled":enabled})))
         output=[]
@@ -248,18 +293,24 @@ def bundle(body: Bundle, request: Request):
             rid=action.id
             if action.hub_item_id or action.once or action.request_id:
                 raise HTTPException(422,"不支持代替 Hub 操作或单次覆盖")
+            rule = action.rule
+            change = {}
             if rid:
-                old = rules.lookup(db,rid,today,all_rules=True)
-                if old["hub_item_id"] or old["schedule_type"]=="once_date" or action.rule.schedule_type=="once_date":
-                    raise HTTPException(422,"仅可更新周期规则")
-            elif action.rule.anchor_date<today:
-                raise HTTPException(422,"不能创建过去事项")
+                old = rules.lookup(db, rid, today, all_rules=True)
+                if old["hub_item_id"] or old["sync"] in ("sending", "transferred", "pending", "failed"):
+                    raise HTTPException(422, "不支持修改 Hub 关联或同步中的事项")
+                if old["schedule_type"] == "once_date" or rule.schedule_type == "once_date":
+                    rule, change = edit_once(db, rid, today, old, rule, body)
+            if not rule.title:
+                raise HTTPException(422, "新建事项或更新周期规则需要标题")
+            if not rid and rule.anchor_date < today:
+                raise HTTPException(422, "不能创建过去事项")
             if not body.dry_run:
                 if rid:
-                    rules.update(db,rid,action.rule,today)
+                    rules.update(db, rid, rule, today)
                 else:
-                    rid=rules.create(db,action.rule)
-            output.append({"id":rid,"title":action.rule.title,"enabled":action.rule.enabled})
+                    rid = rules.create(db, rule)
+            output.append({"id":rid, "title":rule.title, "enabled":rule.enabled, **change})
         result={"dry_run":body.dry_run,"changes":output}
         if not body.dry_run:
             db.execute("INSERT INTO routine_batches VALUES(?,?,?)",(key,raw,json.dumps(result)))
@@ -282,7 +333,7 @@ def snapshot(request: Request, day: date=Query(alias="date")):
                 "minutes":minutes(data["time_summary"]),"effective_ratio":data["time_summary"]["effective_ratio"],
                 "tasks":[dict(row,minutes=minutes(boards[row["id"]]["time_summary"]) if row["id"] in boards else {k:0 for k in data["time_summary"]["categories"]},
                               completed=bool(boards.get(row["id"],{}).get("completed"))) for row in rows],
-                "routines":[{k:x[k] for k in ("id","title","kind","status","hub_item_id")} for x in items],
+                "routines":[{k:x[k] for k in ("id","title","kind","status","schedule_type","hub_item_id")} for x in items],
                 "counts":rules.counts(items)}
 
 

@@ -369,3 +369,51 @@ def test_undo_deferral_and_rest(client):
         body(client.post(f"/api/routines/{rid}/undo",json={"token":receipt["undo"]}))
         assert items(client)[rid]["status"] == "pending"
     assert todo not in items(client,1)
+
+
+def test_mcp_once_partial_update_and_stale_preview(client):
+    headers = {"Authorization": "Bearer test-only"}
+    path = "/api/mcp/routines-bundle"
+    rid = create(client, "旧标题", anchor_date="2026-12-22", detail="保留说明",
+                 remind_time="19:00", push_title="日常提醒")
+    payload = {"rules": [{"id": rid, "rule": {"title": "衣物归位"}}]}
+    before = dump(client)
+    change, = body(client.post(path, json=payload, headers=headers))["changes"]
+    assert change["previous_title"] == "旧标题" and change["had_detail"]
+    assert change["anchor_date"] == "2026-12-22" and change["remind_time"] == "19:00"
+    assert dump(client) == before
+    payload.update(dry_run=False, idempotency_key="once-edit", expected={str(rid):change["revision"]})
+    result = body(client.post(path, json=payload, headers=headers))
+    assert body(client.post(path, json=payload, headers=headers)) == result
+    saved = items(client, 1)[rid]
+    assert saved["title"] == "衣物归位" and saved["detail"] == "保留说明"
+    assert saved["push_title"] == "日常提醒" and rid not in items(client)
+    assert client.post(path,json=payload | {"idempotency_key":"stale"},headers=headers).status_code == 409
+    patch = {"rules": [{"id":rid, "rule":{"detail":"新说明", "remind_time":None}}]}
+    preview = body(client.post(path, json=patch, headers=headers))["changes"][0]
+    patch.update(dry_run=False, idempotency_key="detail", expected={str(rid):preview["revision"]})
+    body(client.post(path, json=patch, headers=headers))
+    saved = items(client, 1)[rid]
+    assert saved["title"] == "衣物归位" and saved["detail"] == "新说明" and saved["remind_time"] is None
+
+
+def test_mcp_once_boundaries_and_completed_state(client, monkeypatch):
+    headers = {"Authorization": "Bearer test-only"}
+    path = "/api/mcp/routines-bundle"
+    expired = create(client,"昨天")
+    advance(monkeypatch,1)
+    rid = create(client,"今天")
+    mark(client,rid)
+    linked = body(client.post("/api/routines",json={"hub_item_id":7,"rule":{"title":"取件"}}))["id"]
+    for key, rule in [(expired,{"title":"覆盖"}),(linked,{"title":"覆盖"}),(rid,{"anchor_date":"2026-12-23"}),
+                      (rid,{"kind":"habit","title":"转换"}),(rid,{"schedule_type":"daily","title":"转换"}),
+                      (None,{"detail":"没有标题"})]:
+        assert client.post(path,json={"rules":[{"id":key,"rule":rule}]},headers=headers).status_code == 422
+    payload={"rules":[{"id":rid,"rule":{"title":"改名","detail":"执行步骤"}}]}
+    change = body(client.post(path,json=payload,headers=headers))["changes"][0]
+    payload.update(dry_run=False,idempotency_key="edit-done",expected={str(rid):change["revision"]})
+    body(client.post(path,json=payload,headers=headers))
+    assert items(client)[rid]["status"] == "done"
+    snapshot = body(client.get("/api/mcp/day-snapshot?date="+clock.today_iso(),headers=headers))
+    assert "执行步骤" not in str(snapshot)
+    assert next(r for r in snapshot["routines"] if r["id"] == rid)["schedule_type"] == "once_date"
