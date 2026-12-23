@@ -108,6 +108,8 @@ class Calendar:
             spec = next((s for since,s in versions if since <= iso), None)
             if not spec:
                 continue
+            if spec.get("deleted") and (all_rules or self.days[rid].get(iso, {}).get("status", "pending") == "pending"):
+                continue
             records = self.days[rid]
             record = records.get(iso, {})
             rule = self.rules[rid]

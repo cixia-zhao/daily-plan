@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import connect
-from app.services import clock, execution_engine as engine, routines as rules, routine_delivery as delivery
+from app.services import routine_undo, clock, execution_engine as engine, routines as rules, routine_delivery as delivery
 from app.services.review_engine import serialize_daily_review, serialize_daily_reviews_range
 from .deps import begin_immediate, db_session
 
@@ -89,9 +89,10 @@ def save(payload: Save, request: Request):
         if previous:
             return {"id":previous}
         if payload.id:
+            before = routine_undo.snapshot(db, payload.id)
             rules.update(db,payload.id,payload.rule,clock.today_date(),payload.once)
             replay(db,payload,"save",payload.id)
-            return {"id":payload.id}
+            return {"id":payload.id, **routine_undo.remember(db, payload.id, before)}
         if payload.hub_item_id and (payload.rule.kind!="todo" or payload.rule.schedule_type!="once_date"
                                     or payload.rule.anchor_date!=clock.today_date()):
             raise HTTPException(422,"仅支持加入今天的一次性待办")
@@ -125,9 +126,36 @@ def migrate(cid: int, request: Request):
 def mark(rid: int, payload: Mark, request: Request):
     with db_session(request) as db:
         begin_immediate(db)
+        before = routine_undo.snapshot(db, rid)
         sync = rules.checkin(db,rid,payload.day,payload.status,move=payload.move,reopen=payload.reopen)
+        undo = {} if sync else routine_undo.remember(db, rid, before)
     if sync:
         delivery.sync(request.app,rid)
+    return {"saved":True, **undo}
+
+
+class Remove(Input):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class Undo(Input):
+    token: str = Field(min_length=32, max_length=32)
+
+
+@router.post("/routines/{rid}/delete")
+def remove(rid: int, payload: Remove, request: Request):
+    with db_session(request) as db:
+        begin_immediate(db)
+        before = routine_undo.snapshot(db, rid)
+        routine_undo.remove(db, rid, payload.title)
+        return routine_undo.remember(db, rid, before)
+
+
+@router.post("/routines/{rid}/undo")
+def undo_change(rid: int, payload: Undo, request: Request):
+    with db_session(request) as db:
+        begin_immediate(db)
+        routine_undo.restore(db, rid, payload.token)
     return {"saved":True}
 
 

@@ -320,3 +320,52 @@ def test_initial_habit_migration_matches_independent_copies(tmp_path):
     module.verify(source, validated)
     initialize(source)
     assert module.snapshot(source) == module.snapshot(validated)
+
+
+@pytest.mark.parametrize("mode", ["once_date", "daily"])
+def test_reverse_skip_move_delete(client, mode):
+    rid = create(client, "换睡衣", mode)
+    path = f"/api/routines/{rid}/"
+    skip = mark(client, rid, "skipped")
+    assert items(client)[rid]["status"] == "skipped"
+    body(client.post(path+"undo", json={"token":skip["undo"]}))
+    assert items(client)[rid]["status"] == "pending"
+    move = mark(client, rid, "pending", move=(clock.today_date()+timedelta(days=1)).isoformat()) if mode=="once_date" else mark(client,rid)
+    removed = body(client.post(path+"delete",json={"title":"换睡衣"}))
+    assert rid not in items(client,1)
+    assert client.post(path+"undo",json={"token":move["undo"]}).status_code == 409
+    body(client.post(path+"undo",json={"token":removed["undo"]}))
+    assert rid in items(client,1)
+    assert client.post(path+"undo",json={"token":removed["undo"]}).status_code == 409
+
+
+def test_removed_habit_preserves_history(client,monkeypatch):
+    rid = create(client, "拉伸", "daily", kind="habit")
+    mark(client,rid)
+    advance(monkeypatch,1)
+    body(client.post(f"/api/routines/{rid}/delete",json={"title":"拉伸"}))
+    assert items(client,-1)[rid]["status"] == "done"
+    assert rid not in items(client)
+    assert rid not in {x["id"] for x in body(client.get("/api/routines"))["rules"]}
+
+
+def test_delete_linked_todo_never_closes_hub(client, monkeypatch):
+    def forbidden(*args):
+        pytest.fail("must not call Hub")
+    monkeypatch.setattr(delivery, "hub", forbidden)
+    rid = body(client.post("/api/routines",json={"hub_item_id":42,"rule":{"title":"取件"}}))["id"]
+    path = f"/api/routines/{rid}/"
+    removed = body(client.post(path+"delete",json={"title":"取件"}))
+    assert rid not in items(client)
+    body(client.post(path+"undo",json={"token":removed["undo"]}))
+    assert items(client)[rid]["hub_item_id"] == 42
+
+
+def test_undo_deferral_and_rest(client):
+    habit = create(client, "运动", "daily", kind="habit")
+    todo = create(client, "洗衣", "weekly", weekdays=[1])
+    for rid, receipt in [(habit, mark(client, habit, "rest")),
+                         (todo, mark(client, todo, "pending", move="2026-12-22"))]:
+        body(client.post(f"/api/routines/{rid}/undo",json={"token":receipt["undo"]}))
+        assert items(client)[rid]["status"] == "pending"
+    assert todo not in items(client,1)

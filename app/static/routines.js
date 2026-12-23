@@ -4,7 +4,7 @@ window.Light = (() => {
   const hub = params.get('mode') === 'light' && params.get('from_hub') === '1';
   const direct = hub || params.has('routine');
   const names = {todo:'待办',habit:'习惯'};
-  const states = {done:'已完成',skipped:'已放下',rest:'主动休息',deferred:'已延期',pending:'未完成'};
+  const states = {done:'已完成',skipped:'已跳过',rest:'主动休息',deferred:'已延期',pending:'未完成'};
   const days = '一二三四五六日';
   const list = $('#light-list');
   let data, sequence=0, opened=false, busy=false, composing=false;
@@ -90,7 +90,7 @@ window.Light = (() => {
       x.sync==='synced'?'已同步到 Hub':!pending?states[x.status]+(x.moved_to||''):
       x.schedule_type==='daily'?'':x.from_completion&&data.date>todayIso()?'预计　'+cycle(x):cycle(x);
     const right=failed?btn('retry','重试同步',x.id,'paper-link'):
-      manage?x.enabled?pencil(x):btn('pause','恢复',x.id,'paper-link'):
+      manage?(x.enabled?pencil(x):btn('pause','恢复',x.id,'paper-link'))+trash(x,true):
       x.sync==='synced'&&!pending&&data.date===todayIso()?btn('toggle','撤销',x.id,'paper-link'):
       `<span>${x.hub_item_id?'来自 Hub':x.remind_time||''}</span>`;
     return `<div class="light-row" data-item="${x.id}">
@@ -109,7 +109,7 @@ window.Light = (() => {
       return `<section><header><h3>${label}</h3>
         ${data.date>=todayIso()?btn('add',uiIcon('plus'),k,'ui-icon-button'):''}</header>
         ${pending.map(x=>itemRow(x)).join('')||'<p class="muted">'+(data.counts[k].total?'已处理':'暂无'+label)+'</p>'}</section>`;
-    }).join('')+(finished.length?`<details><summary>已完成<small>${finished.length} 项</small>${uiIcon('down')}</summary>${finished.map(x=>itemRow(x)).join('')}</details>`:'')+'</div>'
+    }).join('')+(finished.length?`<details><summary>已处理<small>${finished.length} 项</small>${uiIcon('down')}</summary>${finished.map(x=>itemRow(x)).join('')}</details>`:'')+'</div>'
       +(data.date===todayIso()?btn('manage','管理规则 '+uiIcon('next'),'','paper-link'):'');
     $$('[data-act=add]',list).forEach(b=>b.setAttribute('aria-label','新增'+names[b.dataset.rid]));
     $$('.light-mark',list).forEach(b=>b.setAttribute('aria-label',(b.textContent?'撤销':'完成')+b.nextElementSibling.firstElementChild.textContent));
@@ -143,6 +143,15 @@ window.Light = (() => {
   const weekday=value=>(new Date(value+'T12:00:00').getDay()+6)%7;
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const pencil=x=>`<button type="button" class="paper-link pencil" data-act="edit" data-rid="${x.id}" aria-label="编辑${esc(x.title)}">${uiIcon('edit')}</button>`;
+  const trash=(x,management=false)=>`<button type="button" class="paper-link rule-trash" data-act="${management?'remove-rule':'remove'}" data-rid="${x.id}" aria-label="删除${esc(x.title)}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7M14 10v7"/></svg></button>`;
+  function confirmRemove(x,management){
+    const note=x.hub_item_id?'仅移除今日航线中的待办和提醒，Hub 原事务会保留。':
+      x.schedule_type==='once_date'?'这条事项将从清单中移除，相关提醒也会取消。':
+      '从今天起不再安排或提醒，已有的打卡和复盘记录会保留。';
+    show('删除这条'+names[x.kind]+'？',`<p class="delete-name"><strong>${esc(x.title)}</strong></p><p class="muted">${note}</p>
+      <div class="delete-actions">${btn(management?'manage-back':'detail','取消',x.id)}${btn('confirm-remove','确认删除',x.id,'primary')}</div>`);
+  }
   function segments(options,value,key){
     const keys=Object.keys(options);
     return `<div class="paper-segments" style="--cols:${keys.length};--idx:${keys.indexOf(value)}">${keys.map(v=>`<button type="button" data-${key}="${v}" aria-pressed="${v===value}">${options[v]}</button>`).join('')}</div>`;
@@ -212,7 +221,7 @@ window.Light = (() => {
   function detail(x){
     const editable=data.date===todayIso()&&x.status==='pending';
     const delivery={simulated:'已模拟提醒',expired:'提醒已过期',sent:'提醒已受理',failed:'提醒未确认'};
-    show(x.title,`<div class="paper-line muted">${names[x.kind]}　${cycle(x)}${editable?pencil(x):states[x.status]}</div>
+    show(x.title,`<div class="paper-line muted">${names[x.kind]}　${cycle(x)}${editable?'<span class="rule-tools">'+pencil(x)+trash(x)+'</span>':states[x.status]}</div>
       ${x.detail?`<p class="light-detail">${esc(x.detail)}</p>`:''}
       ${line('微信提醒'+info('仅发送脱敏标题和站内链接。'),[delivery[x.delivery],x.remind_time||'关闭'].filter(Boolean).join(' '))}
       ${x.kind==='habit'?'<p>近 7 天</p>'+dots(x):editable?btn('move','这次延期<span>明天</span>'+uiIcon('next'),x.id,'paper-line'):''}
@@ -422,12 +431,45 @@ window.Light = (() => {
     }
     draw();
   }
+  let undoBar;
+  function offerUndo(message,title,undo){
+    undoBar?.remove();
+    const bar=undoBar=document.createElement('div');
+    bar.className='undo-bar';
+    bar.setAttribute('role','status');
+    bar.innerHTML='<span>'+esc(message)+'<small>'+esc(title)+'</small></span><button type="button">撤回</button>';
+    (dialog.open?dialog:document.body).append(bar);
+    const timer=setTimeout(()=>bar.remove(),6000);
+    $('button',bar).onclick=()=>run(async()=>{
+      clearTimeout(timer);
+      bar.remove();
+      await undo();
+    });
+  }
   async function save(path,body,stay=false){
-    await post(path,body);
+    const result=await post(path,body);
+    undoBar?.remove();
+    const id=body.id||Number(path.split('/')[1]);
+    const item=data.rules.find(r=>r.id===id)||data.items.find(r=>r.id===id);
+    const label=path.endsWith('/delete')?'已删除'+names[item.kind]:body.move?'已延期':
+      body.status?({skipped:'已跳过这次',rest:'今天休息',done:'已完成',pending:'已恢复未完成'})[body.status]:
+      body.rule?.enabled===false?'已暂停规则':item?.enabled===false?'已恢复规则':'已修改规则';
     dialog.close();
     await load(data.date);
-    if(stay&&list.querySelector('[data-act=manage]'))manage(lastFilter);
-    else if(data.failed.length)toast('本地已保存，管理规则中可重试同步');
+    if(stay)manage(lastFilter);
+    if(result.undo&&item){
+      offerUndo(label,item.title,async()=>{
+        await post('routines/'+id+'/undo',{token:result.undo});
+        await load(data.date);
+        if(dialog.open)manage(lastFilter);else toast('已撤回');
+      });
+    }else if(item?.hub_item_id&&body.status==='done'){
+      const linked=data.items.find(r=>r.id===id);
+      offerUndo(linked?.sync==='failed'?'本地已完成，Hub 同步失败':label,item.title,()=>{
+        if(data.date!==body.day||data.items.find(r=>r.id===id)?.status!=='done')return toast('事项已变化，请刷新查看');
+        return action({dataset:{act:'toggle',rid:id}});
+      });
+    }else if(data.failed.length)toast('本地已保存，管理规则中可重试同步');
   }
   async function action(b){
     const {act,rid}=b.dataset;
@@ -442,6 +484,9 @@ window.Light = (() => {
     const rule=data.rules.find(r=>r.id===+rid);
     const x=data.items.find(r=>r.id===+rid)||rule||data.failed.find(r=>r.id===+rid);
     const mark=(status,extra={})=>save('routines/'+rid+'/check',{day:data.date,status,...extra});
+    if(act==='manage-back')return manage(lastFilter);
+    if(act==='remove'||act==='remove-rule')return confirmRemove(rule||x,act==='remove-rule');
+    if(act==='confirm-remove')return save('routines/'+rid+'/delete',{title:(rule||x).title});
     if(act==='detail')return detail(x);
     if(act==='edit'&&x.sync==='failed')return show(x.title,'<p>请先在 Hub 核对状态，再重试同步。重试会先读取对端状态。</p>'+btn('retry','重试同步',rid));
     if(act==='edit')return editor(rule||x);
