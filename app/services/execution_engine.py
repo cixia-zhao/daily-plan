@@ -182,6 +182,11 @@ def serialize_paused_focus(connection, plan_date: str, segments: list[dict]) -> 
     }
 
 
+def is_manual_check(row):
+    return (row["segment_kind"] == "effective" and row["stop_reason"] is None
+            and row["label_name"] == "补记" and not row["label_id"])
+
+
 def serialize_execution_segment_row(row, *, reference_now: str | None = None) -> dict:
     ended_at = row["ended_at"]
     stopped_automatically = bool(row["stopped_automatically"])
@@ -209,7 +214,7 @@ def serialize_execution_segment_row(row, *, reference_now: str | None = None) ->
         "minutes": seconds // 60,
         "seconds": seconds,
         "included": bool(row["included"]),
-        "is_estimated": bool(row["is_estimated"]),
+        "is_estimated": bool(row["is_estimated"]) and not is_manual_check(row),
         "auto_stop_at": auto_stop_at,
         "stopped_automatically": stopped_automatically,
         "focus_group_id": row["focus_group_id"],

@@ -196,8 +196,8 @@ button.goal-rail{position:relative;display:block;width:100%;height:52px;padding:
 }
 @media(min-width:1000px){
  #execution-controls #execute-mobile-toolbar>button{border:0;background:none;font-size:14px}
- #execution-controls #execute-mobile-toolbar #quick-correction-open{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);border-radius:0}
- #execution-controls #quick-correction-open:after{content:'〉'}
+ #execution-controls #execute-mobile-toolbar .execution-quick-open{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);border-radius:0}
+
  #execution-controls #execute-mobile-toolbar #mobile-return-effective:disabled{display:none}
  #execution-controls #execute-mobile-toolbar{padding:0}
 }

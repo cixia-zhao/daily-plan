@@ -10,28 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import connect
 from app.services import routine_undo, clock, execution_engine as engine, routines as rules, routine_delivery as delivery
+from app.services.settings_store import get_settings
 from app.services.review_engine import serialize_daily_review, serialize_daily_reviews_range
-from .deps import begin_immediate, db_session
+from .deps import begin_immediate, db_session, replay
 
 router = APIRouter(prefix="/api")
 
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-def replay(db, payload, operation, result_id=None):
-    if not payload.request_id:
-        return None
-    key = str(payload.request_id)
-    signature = operation + payload.model_dump_json(exclude_unset=True)
-    if result_id is not None:
-        db.execute("INSERT INTO routine_receipts VALUES(?,?,?)",(key,signature,result_id))
-        return None
-    row = db.execute("SELECT * FROM routine_receipts WHERE request_id=?", (key,)).fetchone()
-    if row and row["operation"] != signature:
-        raise HTTPException(409,"请求已保存，请重新打开核对")
-    return row["result_id"] if row else None
 
 
 class Save(Input):
@@ -167,6 +154,7 @@ def retry(rid: int, request: Request):
 
 
 class Correction(Input):
+    label_id: str | None = Field(None,max_length=100)
     request_id: UUID | None = None
     day: date
     completed: bool | None = None
@@ -188,10 +176,22 @@ def correct(task_id:int, payload:Correction, request:Request):
         if replay(db,payload,operation):
             return engine.build_execution_payload(db,day)
         engine.prepare_execution_task(db,task)
+        label_id, label_name, included = "manual_duration", "补记", 1
         if payload.record_id:
+            prior = db.execute("SELECT * FROM task_duration_records WHERE task_id=? AND id=? AND source='check'",
+                               (task_id,payload.record_id)).fetchone()
+            if prior:
+                label_id, label_name, included = prior["label_id"], prior["label_name"], prior["included"]
             if not db.execute("DELETE FROM task_duration_records WHERE task_id=? AND id=? AND source='check'",
                               (task_id,payload.record_id)).rowcount:
                 raise HTTPException(409,"补记已更改，请刷新")
+        if "label_id" in payload.model_fields_set and payload.label_id != label_id:
+            if payload.label_id:
+                label_id, label_name = engine.resolve_segment_label(get_settings(db), task["category"], payload.label_id, "effective")
+                engine.handle_word_segment_conflict(db,day,task["category"],label_id,"effective",None)
+            else:
+                label_id, label_name = "manual_duration", "补记"
+            included = 1
         if payload.start or payload.end:
             if not payload.start or not payload.end:
                 raise HTTPException(422,"请填写完整的起止时间")
@@ -200,11 +200,11 @@ def correct(task_id:int, payload:Correction, request:Request):
                 raise HTTPException(422,"请核对起止时间和分钟，不能补记未来时间")
             engine.assert_no_segment_overlap(db,day,task_id,start,end)
             db.execute("""INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,
-                          label_name,started_at,ended_at,is_estimated) VALUES(?,?,'effective','learning','补记',?,?,1)""",
-                       (day,task_id,start,end))
+                          label_id,label_name,started_at,ended_at,stop_reason,included) VALUES(?,?,'effective','learning',?,?,?,?,'manual',?)""",
+                       (day,task_id,None if label_id == "manual_duration" else label_id,label_name,start,end,included))
         elif payload.minutes:
-            db.execute("""INSERT INTO task_duration_records(task_id,minutes,label_id,label_name,source)
-                          VALUES(?,?,'manual_duration','补记','check')""",(task_id,payload.minutes))
+            db.execute("""INSERT INTO task_duration_records(task_id,minutes,label_id,label_name,source,included)
+                          VALUES(?,?,?,?,'check',?)""",(task_id,payload.minutes,label_id,label_name,included))
         db.execute("""UPDATE tasks SET completion_override=?,completed=coalesce(?,completed) WHERE id=?""",
                    (payload.completed,payload.completed,task_id))
         replay(db,payload,operation,task_id)

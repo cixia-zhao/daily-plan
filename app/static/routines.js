@@ -561,12 +561,14 @@ window.Light = (() => {
     sorted.forEach(t=>{
       const section=$('[data-task="'+t.id+'"]',dialog);
       const records=state.manual_records.filter(r=>r.task_id===t.id);
+      const labels=settings?.effective_labels_by_category?.[t.category] || [];
       section.innerHTML=`<div class="check-head"><button type="button" class="paper-line" aria-expanded="false" aria-controls="correction-${t.id}"><strong>${esc(t.title)}</strong>
         <span>总计 ${board(t)?.total_minutes||0} 分　计划 ${t.estimated_minutes} 分</span>${uiIcon('down')}</button>
         <label class="quick-mark"><input type="checkbox" aria-label="${t.completed?'取消完成':'完成'}${esc(t.title)}" ${t.completed?'checked':''}></label></div>
         <div class="check-body" id="correction-${t.id}" inert><form class="light-form">
         ${t.completion_override!=null?btn('auto','恢复自动判定','','paper-link'):''}
-        ${records.length?`<label>补记记录<select name="record"><option value="">新增补记</option>${records.map(r=>`<option value="${r.id}">修正 ${r.minutes} 分</option>`).join('')}</select></label>`:''}
+        ${records.length?`<label>补记记录<select name="record"><option value="">新增补记</option>${records.map(r=>`<option value="${r.id}">${esc(r.label_name)} ${r.minutes} 分</option>`).join('')}</select></label>`:''}
+        ${labels.length?`<label>有效细分<select name="detailLabel"><option value="">未细分</option>${labels.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select></label>`:''}
         <div>补计有效时间 ${info('留空不加时。修正旧补记时清空分钟并保存可撤销该笔。带起止时间的补记可在时间轴修正。')}</div>
         <div class="light-minutes"><input aria-label="补计有效时间" name="minutes" type="number" min="1" max="1440" placeholder="新增分钟">分${btn('plus','+15',15)}${btn('plus','+60',60)}</div>
         ${btn('range','＋ 添加起止时间','','paper-link')}
@@ -608,7 +610,20 @@ window.Light = (() => {
           z.value=end<86400000?new Date(end).toISOString().slice(11,16):'';
         }
       };
-      if(f.record)f.record.onchange=()=>{m.value=records.find(r=>r.id===Number(f.record.value))?.minutes||'';compute();};
+      if(f.record)f.record.onchange=()=>{
+        const prior=records.find(r=>r.id===Number(f.record.value));
+        m.value=prior?.minutes||'';
+        if(f.detailLabel){
+          f.detailLabel.querySelector('[data-original]')?.remove();
+          const id=prior && prior.label_id!=='manual_duration'?prior.label_id:'';
+          if(id && !labels.some(l=>l.id===id)){
+            const option=new Option(prior.label_name+'（原记录）',id);
+            option.dataset.original='';f.detailLabel.add(option);
+          }
+          f.detailLabel.value=id;
+        }
+        compute();
+      };
       $$('[data-act=plus]',form).forEach(b=>b.onclick=()=>{m.value=Number(m.value)+Number(b.dataset.rid);compute();});
       const toggle=$('[data-act=range]',form);
       toggle.onclick=()=>{
@@ -625,6 +640,7 @@ window.Light = (() => {
         e.preventDefault();
         run(async()=>{
           await apply(t.id,protect({day:state.date,completed:override,
+            ...(f.detailLabel?{label_id:f.detailLabel.value||null}:{}),
             record_id:Number(f.record?.value)||null,minutes:Number(m.value)||null,start:a.value||null,end:z.value||null}),null,true);
         });
       };

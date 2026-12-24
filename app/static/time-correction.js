@@ -115,7 +115,7 @@ class TimeCorrectionDialog {
       return `补回最近约${this.minutes}分钟${this.escape(task?.title)}，现在继续计时。`;
     }
     const end = new Date(Date.now() - this.offset * 60000), start = new Date(end - this.minutes * 60000);
-    const format = d => d.toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',hour12:false});
+    const format = d => d.toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
     const activity = this.activities.find(a => a.id === this.activity);
     return `约${format(start)}—${format(end)}改为${this.escape(activity?.name)}；${this.offset ? `保留最后${this.offset}分钟学习。` : '随后继续原学习。'}标为估计。`;
   }

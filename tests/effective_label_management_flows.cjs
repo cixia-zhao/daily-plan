@@ -17,7 +17,7 @@ if(!base||!['127.0.0.1','localhost'].includes(new URL(base).hostname))throw Erro
   const english=draft.tasks.find(t=>t.category==='english'&&!t.is_sub);
   const card=()=>page.locator(`[data-execution-task-id="${math.id}"]`);
   const dialog=()=>page.locator('.effective-label-dialog');
-  const openCard=async()=>{if(await card().locator('.execution-task-details').isHidden())await card().locator('h3').click();};
+  const openCard=async()=>{if(await card().locator('.execution-task-details').isHidden()){await card().locator('h3').click();await page.locator('#execution-controls-close').click();}};
   const openAdd=async()=>{await openCard();await card().locator('.effective-label-add').click();};
   const openEdit=async id=>{await openCard();await card().locator(`[data-effective-label-id="${id}"]`).click();};
   const save=()=>dialog().locator('.effective-editor-save').click();

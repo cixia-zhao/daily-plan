@@ -138,3 +138,18 @@ def _undo_switch(connection, operation, now: str | None):
         f"UPDATE task_execution_segments SET {','.join(f'{key}=?' for key in columns)} WHERE id=?",
         (*[original.get(key) for key in columns], operation["source_segment_id"]),
     )
+
+
+def earlier_learning_segment(connection, active, start, end):
+    """只在本轮专注内回溯，不能越过空白、不同活动或受保护的修正。"""
+    rows = connection.execute(
+        """SELECT * FROM task_execution_segments
+           WHERE plan_date=? AND task_id=? AND focus_group_id=? AND included=1
+             AND segment_kind='effective' AND ended_at IS NOT NULL AND is_estimated=0
+             AND stop_reason='correction' ORDER BY started_at DESC""",
+        (active['plan_date'], active['task_id'], active['focus_group_id']),
+    )
+    for row in rows:
+        if _time(row['started_at']) <= start and end <= _time(row['ended_at']):
+            return row
+    raise HTTPException(409, '请选择本轮内一段连续的有效学习时间，不能跨越分段、暂停或其他活动')

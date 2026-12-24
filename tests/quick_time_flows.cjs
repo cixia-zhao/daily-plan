@@ -1,0 +1,53 @@
+// 临时数据库验证航线选择、跨页标签、分钟补计和闭段修正。
+const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const base=process.env.DAILY_PLAN_TEST_URL;
+if(!base||new URL(base).hostname!=='127.0.0.1')throw Error('仅本机临时服务');
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});try{
+ const context=await browser.newContext({viewport:{width:390,height:720},locale:'zh-CN',timezoneId:'Asia/Shanghai'}),page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const api=async(path,body,method='POST')=>{const r=await context.request.fetch(base+'/api/'+path,{method:body===undefined?'GET':method,...(body===undefined?{}:{data:body})});assert(r.ok(),await r.text());return r.json();};
+ const day=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'}),path=`daily-execution/${day}`;
+ page.setDefaultTimeout(5000);
+ await api('daily-plans/draft',{date:day,energy:'normal',day_type:'normal',target_minutes:{math:60,english:0,computer:60,rehab:0}});
+ const plan=await api(`daily-plans/${day}/approve`,{});
+ const id=plan.tasks.find(t=>t.category==='computer').id;
+ const range={task_id:id,segment_kind:'effective',started_at:day+'T12:28:42',ended_at:day+'T14:36:04'};
+ await api(path+'/segments',range);
+ await page.goto(base+'/execute');
+ const card=page.locator(`[data-execution-task-id="${id}"]`);
+ await card.locator('h3 svg').first().click();
+ await page.locator('#execution-controls').waitFor();
+ assert(await card.evaluate(c=>c.classList.contains('selected')));
+ assert.equal((await api(path)).active_segment,null);
+ const quick=page.locator('#quick-time-open'), dialog=page.locator('#segment-edit-dialog');
+ for(const width of [360,390,768,1280]){
+   await page.setViewportSize({width,height:720});
+   await page.waitForTimeout(420);
+   const a=await quick.boundingBox(),b=await page.locator('#quick-correction-open').boundingBox();
+   assert(a.height>=44 && Math.abs(a.y-b.y)<2 && Math.abs(a.width-b.width)<2);
+ }
+ await page.setViewportSize({width:390,height:844});
+ await api('settings/effective-labels/computer',{name:'计算机组成原理'});
+ await quick.click();
+ assert.equal(await dialog.locator('.segment-task-id').inputValue(),String(id));
+ await dialog.locator('.segment-label-id').selectOption({label:'计算机组成原理'});
+ await dialog.locator('[data-amount="120"]').click();
+ assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await dialog.locator('.segment-save').click();await dialog.waitFor({state:'hidden'});
+ const state=await api(path);
+ assert.equal(state.manual_records[0].minutes,120);assert.equal(state.manual_records[0].label_name,'计算机组成原理');
+ assert.equal(state.segments.length,1);
+ await quick.click();await dialog.locator('.segment-kind').selectOption('distraction');
+ await dialog.locator('.segment-label-id').selectOption('counted_game');
+ await dialog.locator('.segment-start').fill(day+'T14:02');await dialog.locator('.segment-end').fill(day+'T14:22');
+ await dialog.locator('.segment-save').click();assert.match(await page.locator('#segment-edit-error').innerText(),/20 分钟/);
+ await dialog.locator('.segment-save').click();await dialog.waitFor({state:'hidden'});
+ const corrected=await api(path);assert.equal(corrected.time_summary.categories.distraction,1200);assert.equal(corrected.active_segment,null);
+ await page.locator('.chronology-browse').click();
+ await api('settings/effective-labels/computer',{name:'操作系统'});
+ const item=page.locator(`.chronology-record[data-segment-id="${corrected.segments[0].id}"]`);
+ await item.click();await item.click();await dialog.locator('.segment-label-id').selectOption({label:'操作系统'});
+ await dialog.locator('.segment-save').click();await dialog.waitFor({state:'hidden'});
+ assert.equal((await api(path)).segments[0].label_name,'操作系统');
+ assert.deepEqual(errors,[]);console.log('PASS 航线选择、时长补计、冲突确认和细分刷新');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

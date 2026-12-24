@@ -516,6 +516,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     const routeOpen = $('#route-project-open');
     if (routeOpen) routeOpen.disabled = blocked || routeProjectBusy || !executionState?.plan;
     $('#auto-stop-open').disabled = blocked || !active;
+    $('#quick-time-open').disabled = blocked || !hasTasks;
     $('#quick-correction-open').disabled = blocked || quickCorrectionBusy || !active || active.included === false;
     $$('.task-start-button, .effective-start-option, .execution-label-button, #mobile-counted-toggle, #mobile-interrupt-toggle').forEach(button => {
       button.disabled = blocked;
@@ -902,7 +903,7 @@ if (page === 'execute' || $('#execution-overlay')) {
     } else if (previous?.auto_stop_at && active && active.id !== previous.id && !active.auto_stop_at) {
       toast('已切换计时，原自动停止设置已取消');
     }
-    if (active?.task_id) {
+    if (active?.task_id && (!controlsExpanded || previous?.task_id !== active.task_id)) {
       selectedTaskId = active.task_id;
       explicitlySelectedTaskId = active.task_id;
     } else if (paused?.task_id) {
@@ -1415,7 +1416,7 @@ if (page === 'execute' || $('#execution-overlay')) {
           </label>
         </div>
         <div class="timeline-actions">
-          <button class="ghost-button segment-save" type="button">${isDraft ? '补记这一段' : !original.ended_at ? '保存并继续计时' : '保存修改'}</button>
+          <button class="ghost-button segment-save" type="button">${isDraft ? '保存补计' : !original.ended_at ? '保存并继续计时' : '保存修改'}</button>
           ${isDraft ? '' : '<button class="ghost-button segment-cancel" type="button">取消编辑</button>'}
           <button class="ghost-button segment-delete" type="button">${isDraft ? '取消' : original.is_estimated ? '撤销补记' : '删除'}</button>
         </div>
@@ -1439,26 +1440,69 @@ if (page === 'execute' || $('#execution-overlay')) {
     return `${Math.floor(value / 60)} 分${value % 60 ? ` ${value % 60} 秒` : ''}`;
   }
 
-  function openNewSegmentEditor() {
+  $('#quick-time-open').onclick = () => openNewSegmentEditor(true);
+
+  function openNewSegmentEditor(quick = false) {
     if (timingPending || segmentEditBusy || !selectedExecutionTask()) return;
-    const end = new Date();
-    const parts = dateInput.value.split('-').map(Number);
-    end.setFullYear(parts[0], parts[1] - 1, parts[2]);
-    const start = new Date(end.getTime() - 30 * 60000);
+    const end = parseShanghaiTime(dateInput.value + formatShanghaiDateTimeInput(Date.now()).slice(10));
+    const start = Math.max(parseShanghaiTime(dateInput.value+'T00:00:00'), end - 30 * 60000);
     segmentDialogDate = dateInput.value;
-    $('#segment-edit-title').textContent = '补一段时间';
-    $('#segment-edit-context').textContent = '补记已经发生的一段时间。';
+    $('#segment-edit-title').textContent = '补计时间';
     $('#segment-edit-error').hidden = true;
     $('#segment-edit-content').innerHTML = segmentEditorHtml({
       id: 'draft',
       task_id: selectedExecutionTask().id,
       segment_kind: 'effective',
       label_id: null,
-      started_at: dateToLocalDateTimeValue(start),
-      ended_at: dateToLocalDateTimeValue(end),
+      started_at: formatShanghaiDateTimeInput(start),
+      ended_at: formatShanghaiDateTimeInput(end),
     }, true);
+    setupQuickTime($('.timeline-card.draft', segmentDialog), quick === true);
     wireSegmentEditors($('#segment-edit-content'));
     segmentDialog.showModal();
+  }
+
+  function setupQuickTime(row, quick) {
+    const form = $('.timeline-form', row);
+    form.oninput = () => { delete row.dataset.split; $('#segment-edit-error').hidden = true; };
+    const task = $('.segment-task-id', row), kind = $('.segment-kind', row);
+    const start = $('.segment-start', row), end = $('.segment-end', row);
+    const options = Object.entries(settings?.category_catalog || {}).filter(([,meta]) => meta.default_task_type !== 'habit');
+    if (options.length) task.add(new Option('＋ 临时活动', 'new'));
+    form.insertAdjacentHTML('beforeend', `
+      <label class="extra-task" hidden>活动名称<input maxlength="100" class="extra-title"></label>
+      <label class="extra-task" hidden>归入类别<select class="extra-category">${options.map(([key,v])=>`<option value="${esc(key)}">${esc(v.title)}</option>`).join('')}</select></label>
+      <div class="time-modes" role="group" aria-label="补计方式">
+        <button type="button" data-mode="duration">只记时长</button><button type="button" data-mode="recent">刚刚结束</button><button type="button" data-mode="range">指定时段</button>
+      </div>
+      <div class="time-amount"><div>${[15,30,45,60,90,120].map(m=>`<button type="button" data-amount="${m}">${m}</button>`).join('')}</div>
+      <label>时长（分钟）<input class="time-minutes" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="自填分钟"></label></div>`);
+    const amount = $('.time-amount', row), minutes = $('.time-minutes', row);
+    const extra = $('.extra-category', row);
+    const labelField = $('.segment-label-field', row);
+    $('.time-modes',row).before(labelField);
+    form.append(start.parentElement, end.parentElement);
+    const mode = value => {
+      form.oninput();
+      row.dataset.mode = value;
+      $$('[data-mode]',form).forEach(b=>b.setAttribute('aria-pressed',String(value===b.dataset.mode)));
+      amount.hidden = value === 'range';
+      start.parentElement.hidden = end.parentElement.hidden = !amount.hidden;
+      $('#segment-edit-context').textContent = ({duration:'只记时长计入有效学习，不占用时间轴。',recent:'按保存时刻向前推算，写入时间轴。',range:'填写已经发生的时间段。'})[value];
+    };
+    $$('[data-mode]',form).forEach(b=>b.onclick=()=>mode(b.dataset.mode));
+    kind.addEventListener('change',()=>{
+      $('[data-mode="duration"]',form).disabled = kind.value !== 'learning';
+      if (kind.value !== 'learning' && row.dataset.mode === 'duration') mode('range');
+    });
+    task.addEventListener('change',()=>{
+      $$('.extra-task',row).forEach(field=>field.hidden=task.value!=='new');
+    });
+    extra.onchange=()=>task.dispatchEvent(new Event('change'));
+    minutes.oninput=()=>$$('[data-amount]',row).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.amount===minutes.value)));
+    $$('[data-amount]',row).forEach(b=>b.onclick=()=>{ minutes.value=b.dataset.amount; minutes.oninput(); });
+    if (dateInput.value !== todayIso()) $('[data-mode="recent"]',form).disabled = true;
+    mode(quick ? 'duration' : 'range');
   }
 
   function wireSegmentEditors(list) {
@@ -1469,9 +1513,18 @@ if (page === 'execute' || $('#execution-overlay')) {
       const labelSelect = $('.segment-label-id', row);
       title.textContent = kind === 'learning' ? '细分' : '标签';
       const snapshot = executionState.segments.find(segment => String(segment.id) === row.dataset.segmentId);
-      labelSelect.innerHTML = labelOptionsForKind(kind, taskId, labelSelect.value || '', snapshot);
+      if (!taskId && kind === 'learning') {
+        const selected = labelSelect.value;
+        labelSelect.replaceChildren(new Option('未细分',''), ...effectiveLabelsForCategory($('.extra-category',row).value).map(l=>new Option(l.name,l.id,false,l.id===selected)));
+      } else {
+        labelSelect.innerHTML = labelOptionsForKind(kind, taskId, labelSelect.value || '', snapshot);
+      }
     };
 
+    const editing = $('.timeline-card',list);
+    ensureSettings(true).then(()=>{
+      if (editing.isConnected && !segmentEditBusy) syncSegmentLabelField(editing);
+    }).catch(()=>toast('细分未刷新，暂用已载入的标签'));
     $$('.segment-kind', list).forEach(select => {
       select.onchange = event => syncSegmentLabelField(event.target.closest('.timeline-card'));
     });
@@ -1496,7 +1549,8 @@ if (page === 'execute' || $('#execution-overlay')) {
               : label?.bucket === 'counted'
                 ? 'counted_label'
                 : 'interrupt_label';
-        const body = {
+        let correction = false;
+        let body = {
           task_id: Number($('.segment-task-id', row).value),
           segment_kind: segmentKind,
           ...(category.startsWith('legacy') ? {} : { time_category: category }),
@@ -1507,8 +1561,58 @@ if (page === 'execute' || $('#execution-overlay')) {
             ? { expected_state: Object.fromEntries(['task_id', 'segment_kind', 'label_id', 'time_category', 'started_at', 'ended_at'].map(key => [key, original[key]])) }
             : {}),
         };
-        if (segmentKind === 'effective') rememberEffectiveLabelSelection(body.task_id, body.label_id || '');
-        if (segmentKind === 'effective' && isWordSegment(body.task_id, body.label_id) && executionState.duration_records?.length) {
+        if (!original) {
+          const fail = message => {
+            $('#segment-edit-error').textContent = message;
+            $('#segment-edit-error').hidden = false;
+          };
+          if (!body.task_id) {
+            const title = $('.extra-title',row).value.trim();
+            if (!title) return fail('请填写活动名称');
+            const key = $('.extra-category',row).value;
+            body.temporary = {category:key,title,task_type:categoryMeta(key).default_task_type};
+            delete body.task_id;
+          }
+          if (row.dataset.mode !== 'range') {
+            const minutes = $('.time-minutes',row);
+            if (!minutes.value || !minutes.checkValidity()) return fail('请填写 1 到 1440 之间的整数分钟');
+            delete body.started_at;
+            delete body.ended_at;
+            if (row.dataset.mode === 'duration') body.minutes = Number(minutes.value);
+            else body.recent_minutes = Number(minutes.value);
+          } else if (body.started_at && body.ended_at) {
+            const start = parseShanghaiTime(body.started_at), end = parseShanghaiTime(body.ended_at);
+            const conflict = executionState.segments.find(s=>start < (s.ended_at ? parseShanghaiTime(s.ended_at) : Infinity) && end > parseShanghaiTime(s.started_at));
+            if (conflict && end > start) {
+              const minutes = (end-start)/60000;
+              const canSplit = conflict.task_id === body.task_id && conflict.segment_kind === 'effective'
+                && conflict.included && !conflict.is_estimated && ['stopped','manual','correction'].includes(conflict.stop_reason)
+                && start >= parseShanghaiTime(conflict.started_at) && end <= parseShanghaiTime(conflict.ended_at)
+                && Number.isInteger(minutes) && category !== 'learning' && label;
+              const summary = `${conflict.task_title} ${conflict.started_at.slice(11,16)}–${conflict.ended_at?.slice(11,16) || '现在'}`;
+              if (!canSplit) {
+                fail(`与「${summary}」重叠，请调整时间或编辑原记录。`);
+                const edit = document.createElement('button');
+                edit.className = 'ghost-button'; edit.type = 'button'; edit.textContent = '编辑原记录';
+                edit.onclick = () => { if (!segmentEditBusy) openSegmentEditor(conflict.id); };
+                $('#segment-edit-error').append(edit);
+                return;
+              }
+              const approval = JSON.stringify([body,conflict.id,conflict.started_at,conflict.ended_at,conflict.label_id]);
+              if (row.dataset.split !== approval) {
+                fail(`与「${summary}」重叠。再次保存将其中 ${minutes} 分钟改为「${label.name}」，其余学习时间保留。`);
+                row.dataset.split = approval;
+                return;
+              }
+              correction = true;
+              body = {source_segment_id:conflict.id,task_id:conflict.task_id,label_id:label.id,minutes,
+                closed_window:{started_at:body.started_at,expected_start:conflict.started_at,expected_end:conflict.ended_at,expected_label:conflict.label_id}};
+            }
+          }
+        }
+        if (segmentKind === 'effective' && body.task_id) rememberEffectiveLabelSelection(body.task_id, body.label_id || '');
+        const wordSegment = body.temporary ? categoryMeta(body.temporary.category).word_label_id === body.label_id && !!body.label_id : isWordSegment(body.task_id, body.label_id);
+        if (segmentKind === 'effective' && wordSegment && executionState.duration_records?.length) {
           body.duplicate_choice = await chooseVocabularySource();
           if (!body.duplicate_choice) return;
         }
@@ -1519,14 +1623,22 @@ if (page === 'execute' || $('#execution-overlay')) {
           segmentEditBusy = true;
           $('#segment-edit-close').disabled = true;
           updateTimingControls();
+          if (!original) {
+            const key = JSON.stringify(body);
+            if (row.dataset.key !== key) {
+              row.dataset.key = key;
+              row.dataset.request = generateRequestId();
+            }
+            body.request_id = row.dataset.request;
+          }
           const updated = row.dataset.segmentId === 'draft'
-            ? await executionApi(`/api/daily-execution/${dateInput.value}/segments`, { method: 'POST', body: JSON.stringify(body) })
+            ? await executionApi(`/api/daily-execution/${dateInput.value}/${correction ? 'time-corrections' : 'segments'}`, { method: 'POST', body: JSON.stringify(body) })
             : await executionApi(`/api/daily-execution/${dateInput.value}/segments/${row.dataset.segmentId}`, { method: 'PUT', body: JSON.stringify(body) });
           if (dateInput.value !== saveDate) return;
           executionState = updated;
           segmentDialog.close();
           renderExecutionState(executionState);
-          toast(row.dataset.segmentId === 'draft' ? '补记已保存' : '时间段已更新');
+          toast(correction ? '时间已修正，可在时间轴撤销' : original ? '时间段已更新' : '补计已保存');
         } catch (error) {
           toast(error.message);
           if (segmentDialog.open) {
@@ -1592,9 +1704,8 @@ if (page === 'execute' || $('#execution-overlay')) {
     const meta = categoryMeta(task.category);
     const categoryTitle = meta.title;
     const active = executionState?.active_segment?.task_id === task.id;
-    const selected = selectedExecutionTask();
     const pausable = active && executionState.active_segment.segment_kind === 'effective';
-    const selectedClass = selected && String(selected.id) === String(task.id) ? 'selected' : '';
+    const selectedClass = explicitlySelectedTaskId === task.id ? 'selected' : '';
     const effectiveLabels = effectiveLabelsForTask(task.id);
     const selectedLabelId = selectedEffectiveLabelId(task.id);
     const selectedLabel = effectiveLabels.find(label => label.id === selectedLabelId);
@@ -1606,11 +1717,11 @@ if (page === 'execute' || $('#execution-overlay')) {
         <div class="effective-management-heading"><span class="muted">有效细分</span><button class="ui-icon-button effective-label-add" type="button" aria-label="新增${esc(categoryTitle)}有效细分" title="新增有效细分">${uiIcon('plus')}</button></div>
         <div class="pill-list">${effectiveLabels.map(label => `
           <button class="ghost-button effective-label-button" type="button" data-effective-label-id="${esc(label.id)}" aria-label="管理${esc(label.name)}标签">${esc(label.name)}</button>
-        `).join('') || '<span class="muted">还没有细分标签，点加号添加。</span>'}</div>
+        `).join('')}</div>
       </div>`;
     const startPicker = `<div id="effective-start-${task.id}" class="execution-mobile-label-panel effective-start-panel ${picking ? '' : 'hidden'}" role="group" aria-label="选择${esc(task.title)}的有效细分">
-      <p class="effective-start-caption">选择细分，立即开始</p>
-      <div class="pill-list">${effectiveLabels.map(label => `<button class="ghost-button effective-start-option ${active && executionState.active_segment.segment_kind === 'effective' && executionState.active_segment.label_id === label.id ? 'active' : ''}" type="button" data-start-label-id="${esc(label.id)}">${esc(label.name)}</button>`).join('') || (meta.supports_effective_labels === false ? '' : '<span class="muted">可展开卡片，在有效细分右侧添加标签。</span>')}</div>
+      ${effectiveLabels.length ? '<p class="effective-start-caption">选择细分，立即开始</p>' : ''}
+      <div class="pill-list">${effectiveLabels.map(label => `<button class="ghost-button effective-start-option ${active && executionState.active_segment.segment_kind === 'effective' && executionState.active_segment.label_id === label.id ? 'active' : ''}" type="button" data-start-label-id="${esc(label.id)}">${esc(label.name)}</button>`).join('')}</div>
       <button class="ghost-button effective-start-option effective-start-unlabelled" type="button" data-start-label-id="">暂不细分，直接开始</button>
     </div>`;
     return `
@@ -1761,7 +1872,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       executionUiState.expandedTaskDetails[String(id)] = expanded;
       $('.execution-task-details', card).hidden = !expanded;
       card.setAttribute('aria-expanded', String(expanded));
-      card.classList.toggle('selected', expanded);
+      card.classList.toggle('selected', expanded || (taskId === null && explicitlySelectedTaskId === id));
     });
     if (taskId !== null) {
       selectedTaskId = taskId;
@@ -1778,14 +1889,17 @@ if (page === 'execute' || $('#execution-overlay')) {
 
   function bindExecutionTaskCardEvents(root = document) {
     $$('.execution-task-card', root).forEach(card => {
-      const open = () => {
+      const open = (showTimer = true) => {
         closeEffectiveStartPicker();
         closeExecutionLabelPicker();
         expandExecutionCard(Number(card.dataset.executionTaskId));
+        if (!showTimer) return;
+        if (recordsPageOpen) chronology.showRecords(false);
+        openExecutionControls();
       };
       card.onclick = event => {
         if (event.target.closest('button, select, input, textarea, a, label')) return;
-        open();
+        open(Boolean(event.target.closest('h3')));
       };
       card.onkeydown = event => {
         if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
@@ -1873,11 +1987,14 @@ if (page === 'execute' || $('#execution-overlay')) {
     if (recordsOnly) return;
     const planned = executionState.tasks.filter(t=>!t.is_sub && t.estimated_minutes>0);
     $('#goal-check').innerHTML = '核对完成情况<small>'+planned.filter(t=>t.completed).length+' / '+planned.length+'</small>'+uiIcon('down');
-    $('#goal-check').onclick = () => Light.check(executionState, async (id, payload) => {
-      const result = await executionApi('/api/tasks/' + id + '/check', {method:'POST',body:JSON.stringify(payload)});
-      renderExecutionState(result);
-      return result;
-    });
+    $('#goal-check').onclick = async () => {
+      try { await ensureSettings(true); } catch { toast('细分未刷新，暂用已载入的标签'); }
+      Light.check(executionState, async (id, payload) => {
+        const result = await executionApi('/api/tasks/' + id + '/check', {method:'POST',body:JSON.stringify(payload)});
+        renderExecutionState(result);
+        return result;
+      });
+    };
   }
 
   function renderExecutionTasks() {
@@ -2063,7 +2180,7 @@ if (page === 'execute' || $('#execution-overlay')) {
       closeProjectMenu();
     }
     if (!event.target.closest('#execute-mobile-toolbar')) closeExecutionLabelPicker();
-    if (event.target.closest('.effective-label-dialog')) return;
+    if (event.target.closest('.effective-label-dialog, #execution-overlay')) { closeEffectiveStartPicker(); return; }
     if (!event.target.closest('.execution-task-card')) {
       expandExecutionCard();
       closeEffectiveStartPicker();

@@ -417,3 +417,22 @@ def test_mcp_once_boundaries_and_completed_state(client, monkeypatch):
     snapshot = body(client.get("/api/mcp/day-snapshot?date="+clock.today_iso(),headers=headers))
     assert "执行步骤" not in str(snapshot)
     assert next(r for r in snapshot["routines"] if r["id"] == rid)["schedule_type"] == "once_date"
+
+
+def test_manual_check_legacy_and_new_labels(client):
+    day = clock.today_iso()
+    task = plan_for(client,day)['tasks'][0]
+    url = f"/api/tasks/{task['id']}/check"
+    path = f'/api/daily-execution/{day}/segments'
+    saved = body(client.post(url,json={'day':day,'start':'08:00','end':'09:00'}))['segments'][0]
+    with connect(client.app.state.database_path) as db:
+        db.execute('UPDATE task_execution_segments SET is_estimated=1,stop_reason=NULL WHERE id=?',(saved['id'],))
+    data = {k:saved[k] for k in ('started_at','ended_at','task_id','segment_kind')}
+    data['label_id'] = 'effective_math_course'
+    changed = body(client.put(f"{path}/{saved['id']}",json=data))['segments'][0]
+    assert changed['label_name']=='网课' and not changed['is_estimated']
+    assert not body(client.delete(f"{path}/{saved['id']}"))['segments']
+    record = body(client.post(url,json={'day':day,'minutes':120}))['manual_records'][0]
+    revised = body(client.post(url,json={'day':day,'minutes':120,'record_id':record['id'],'label_id':'effective_math_course'}))
+    assert revised['manual_records'][0]['label_name']=='网课'
+    assert revised['time_summary']['categories']['learning']==7200

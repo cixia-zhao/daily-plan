@@ -146,3 +146,55 @@ def test_reset_restore_switch_metadata_does_not_resume_timer(tmp_path, monkeypat
     restored = client.delete(path + f"/segments/{data['correction_segment_id']}")
     assert restored.status_code == 200, restored.text
     assert restored.json()['active_segment'] is None
+
+
+def test_earlier_activity_after_undo_keeps_live_tail(tmp_path, monkeypatch):
+    client, day, task, moment, payload, path = setup_running(tmp_path, monkeypatch)
+    first = correct(client, path, payload, minutes=5).json()
+    restored = client.delete(path + f"/segments/{first['correction_segment_id']}").json()
+    moment[0] = f'{day}T10:01:00'
+    payload.update(request_id=uuid4().hex, source_segment_id=restored['active_segment']['id'])
+    result = correct(client, path, payload, minutes=20, offset_minutes=20).json()
+    assert result['active_segment']['id'] == payload['source_segment_id']
+    assert result['time_summary']['categories']['distraction'] == 1200
+    assert result['time_summary']['categories']['learning'] == 41*60
+    assert correct(client, path, payload, minutes=20, offset_minutes=20).json() == result
+    undone = client.delete(path + f"/segments/{result['correction_segment_id']}").json()
+    assert undone['time_summary']['categories']['learning'] == 61*60
+    assert undone['active_segment']['id'] == payload['source_segment_id']
+
+
+def test_backfill_with_label_is_atomic_and_replayable(tmp_path, monkeypatch):
+    client, day, task, moment, payload, path = setup_running(tmp_path, monkeypatch)
+    data = dict(request_id=uuid4().hex, temporary={'title':'临时课','category':'math'},
+                segment_kind='effective', label_id='effective_math_course', minutes=120)
+    for _ in range(2):
+        result = client.post(path + '/segments', json=data).json()
+        assert len(result['manual_records']) == 1
+        assert result['manual_records'][0]['label_name'] == '网课'
+        assert result['time_summary']['categories']['learning'] == 180*60
+        assert len(result['segments']) == 1
+    del data['minutes']
+    data.update(request_id=uuid4().hex, recent_minutes=20)
+    assert client.post(path+'/segments', json=data).status_code == 409
+    assert len(client.get(path).json()['tasks']) == len(result['tasks'])
+    client.post(path+'/stop')
+    moment[0] = f'{day}T11:00:00'
+    saved = client.post(path+'/segments', json=data).json()
+    assert saved['segments'][-1]['started_at'] == f'{day}T10:40:00'
+
+
+def test_closed_window_correction_preserves_both_sides(tmp_path, monkeypatch):
+    client, day, task, moment, payload, path = setup_running(tmp_path, monkeypatch)
+    initial = client.post(path+'/stop').json()['segments'][0]
+    window = dict(started_at=f'{day}T09:12:00',expected_start=initial['started_at'],
+                  expected_end=initial['ended_at'],expected_label=initial['label_id'])
+    result = correct(client,path,payload,minutes=20,task_id=task['id'],closed_window=window).json()
+    assert not result['active_segment']
+    assert [row['minutes'] for row in result['segments']] == [12,20,28]
+    assert result['time_summary']['categories']['distraction']==1200
+    payload['request_id'] = uuid4().hex
+    assert correct(client,path,payload,minutes=20,task_id=task['id'],closed_window=window).status_code==409
+    restored = client.delete(path+f"/segments/{result['correction_segment_id']}").json()
+    assert restored['time_summary']['categories']['learning']==3600
+    assert not restored['active_segment']

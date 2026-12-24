@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, HTTPException, Request
 
 from app.database import connect
-from app.routers.deps import begin_immediate, db_session
+from app.routers.deps import begin_immediate, db_session, replay
 from app.schemas import (
     CorrectionShortcutInput,
     DurationRecordInput,
@@ -39,6 +39,7 @@ from app.services.execution_engine import (
     get_plan_row,
     get_task_row_for_execution,
     handle_word_segment_conflict,
+    is_manual_check,
     list_duration_records,
     new_focus_group_id,
     prepare_execution_task,
@@ -49,7 +50,7 @@ from app.services.execution_engine import (
     sync_plan_tasks_to_db,
     vocabulary_counts,
 )
-from app.services.quick_corrections import resize_correction, undo_correction
+from app.services.quick_corrections import resize_correction, undo_correction, earlier_learning_segment
 from app.services.reminders import cancel_reminders, schedule_reminder
 from app.services.settings_store import (
     add_shortcut_item,
@@ -235,7 +236,7 @@ def remove_correction_shortcut(shortcut_id: str, request: Request):
 @router.post("/daily-execution/{plan_date}/time-corrections")
 def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, request: Request):
     day = plan_date.isoformat()
-    signature = payload.model_dump(mode="json")
+    signature = payload.model_dump(mode="json", exclude={"closed_window"} if not payload.closed_window else set())
     with db_session(request) as connection:
         begin_immediate(connection)
         previous = connection.execute(
@@ -243,23 +244,45 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
             (payload.request_id,),
         ).fetchone()
         if previous:
-            if not previous["request_json"] or json.loads(previous["request_json"]) != signature:
+            if previous["plan_date"] != day or not previous["request_json"] or json.loads(previous["request_json"]) != signature:
                 raise HTTPException(409, "这个请求已用于其他修正，请核对记录后重新打开")
             return build_execution_payload(connection, day) | {"correction_segment_id": previous["correction_segment_id"]}
-        active = get_active_execution_segment(connection)
-        if not active or active["id"] != payload.source_segment_id or active["plan_date"] != day or not active["included"]:
-            raise HTTPException(409, "当前计时已停止或切换，请核对后重新打开修正时间")
+        window = payload.closed_window
+        if window:
+            active = connection.execute(
+                """SELECT * FROM task_execution_segments WHERE id=? AND plan_date=? AND task_id=?
+                   AND ended_at IS NOT NULL AND included=1 AND segment_kind='effective' AND is_estimated=0
+                   AND stopped_automatically=0 AND timer_check_reason IS NULL AND stop_reason IN ('stopped','manual','correction')""",
+                (payload.source_segment_id, day, payload.task_id),
+            ).fetchone()
+            if (not active or active["started_at"] != local_iso(window.expected_start)
+                    or active["ended_at"] != local_iso(window.expected_end) or active["label_id"] != window.expected_label
+                    or payload.mode != "segment" or payload.offset_minutes):
+                raise HTTPException(409, "原记录已变化或无法拆分，请重新核对时间轴")
+        else:
+            active = get_active_execution_segment(connection)
+            if not active or active["id"] != payload.source_segment_id or active["plan_date"] != day or not active["included"]:
+                raise HTTPException(409, "当前计时已停止或切换，请核对后重新打开修正时间")
         original = dict(
             connection.execute("SELECT * FROM task_execution_segments WHERE id=?", (active["id"],)).fetchone()
         )
         now = now_iso()
         now_dt = parse_iso_datetime(now)
         assert now_dt is not None
-        end = now_dt - timedelta(minutes=payload.offset_minutes)
-        start = end - timedelta(minutes=payload.minutes)
+        if window:
+            start = parse_iso_datetime(local_iso(window.started_at))
+            end = start + timedelta(minutes=payload.minutes)
+            if not parse_iso_datetime(active["started_at"]) <= start < end <= parse_iso_datetime(active["ended_at"]) or end > now_dt:
+                raise HTTPException(409, "修正须在原学习时段内")
+        else:
+            end = now_dt - timedelta(minutes=payload.offset_minutes)
+            start = end - timedelta(minutes=payload.minutes)
         active_start = parse_iso_datetime(active["started_at"])
+        source = active
         if active_start and start < active_start:
-            raise HTTPException(409, "修正范围超过当前这段记录，请选择更短的时长；原记录保留")
+            if payload.mode != "segment":
+                raise HTTPException(409, "切换时间超过当前活动，请核对起止时间")
+            source = earlier_learning_segment(connection, active, start, end)
         auto_stop = parse_iso_datetime(active["auto_stop_at"]) if active["auto_stop_at"] else None
         if auto_stop and auto_stop <= now_dt:
             raise HTTPException(409, "已经到自动停止时刻，请先核对记录")
@@ -273,7 +296,7 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
             task = get_task_row_for_execution(connection, day, active["task_id"])
             category, label_id, label_name = label["time_category"], label["id"], label["name"]
             kind = "counted_label" if category == "distraction" else "interrupt_label"
-            continued = dict(original)
+            continued = dict(source)
         else:
             if active["segment_kind"] == "effective" or payload.offset_minutes:
                 raise HTTPException(422, "回溯切回学习用于当前非学习计时，且应持续到现在")
@@ -304,11 +327,12 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
         focus_group_id = active["focus_group_id"] or new_focus_group_id()
         source_group = focus_group_id if payload.mode == "segment" else None
         correction_group = focus_group_id if payload.mode == "switch" else None
-        cancel_reminders(connection, active["id"])
+        if not source["ended_at"]:
+            cancel_reminders(connection, active["id"])
         connection.execute(
             """UPDATE task_execution_segments SET ended_at=?,auto_stop_at=NULL,stop_reason='correction',focus_group_id=?
                WHERE id=?""",
-            (start_text, source_group, active["id"]),
+            (start_text, source_group, source["id"]),
         )
         check_segment_overlap(connection, day, task["id"], start_text, end_text)
         correction_id = int(
@@ -318,11 +342,11 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
                 (day, task["id"], kind, category, label_id, label_name, start_text, end_text, correction_group),
             ).lastrowid
         )
-        check_segment_overlap(connection, day, continued["task_id"], end_text, None)
+        check_segment_overlap(connection, day, continued["task_id"], end_text, source["ended_at"])
         continuation_id = int(
             connection.execute(
-                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,auto_stop_at,focus_group_id)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO task_execution_segments(plan_date,task_id,segment_kind,time_category,label_id,label_name,started_at,auto_stop_at,focus_group_id,ended_at,stop_reason)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     day,
                     continued["task_id"],
@@ -333,9 +357,17 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
                     end_text,
                     continued["auto_stop_at"],
                     focus_group_id,
+                    source["ended_at"],
+                    source["stop_reason"],
                 ),
             ).lastrowid
         )
+        if source["ended_at"]:
+            # 旧修正的左邻移到新尾段，保留两次操作各自的撤销边界。
+            connection.execute(
+                "UPDATE execution_quick_corrections SET source_segment_id=? WHERE source_segment_id=?",
+                (continuation_id, source["id"]),
+            )
         snapshot = None
         if payload.mode == "switch":
             snapshot = json.dumps(
@@ -345,7 +377,7 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
                         str(identity): dict(
                             connection.execute("SELECT * FROM task_execution_segments WHERE id=?", (identity,)).fetchone()
                         )
-                        for identity in (active["id"], correction_id, continuation_id)
+                        for identity in (source["id"], correction_id, continuation_id)
                     },
                 },
                 ensure_ascii=False,
@@ -356,7 +388,7 @@ def correct_execution_time(plan_date: date, payload: TimeCorrectionInput, reques
             (
                 day,
                 payload.request_id,
-                active["id"],
+                source["id"],
                 correction_id,
                 continuation_id,
                 payload.minutes,
@@ -517,35 +549,65 @@ def stop_execution(
 
 @router.post("/daily-execution/{plan_date}/segments")
 def create_execution_segment(plan_date: date, payload: ExecutionSegmentCreateInput, request: Request):
-    assert_segment_time_window(payload.started_at, payload.ended_at)
     day = plan_date.isoformat()
+    if (payload.task_id is None) == (payload.temporary is None):
+        raise HTTPException(422, "请选择一条航线或填写临时活动")
+    if payload.recent_minutes:
+        if payload.minutes or payload.started_at or payload.ended_at:
+            raise HTTPException(422, "请选择一种补计方式")
+    elif payload.minutes is None:
+        if not payload.started_at or not payload.ended_at:
+            raise HTTPException(422, "请填写起止时间")
+        assert_segment_time_window(payload.started_at, payload.ended_at)
+    elif payload.started_at or payload.ended_at or payload.segment_kind != "effective" or payload.time_category not in (None,"learning"):
+        raise HTTPException(422, "仅有效学习可以只填分钟，请核对时间")
     with db_session(request) as connection:
         begin_immediate(connection)
-        task = get_task_row_for_execution(connection, day, payload.task_id)
+        operation = f"segment/{day}"
+        if replay(connection, payload, operation):
+            return build_execution_payload(connection, day)
+        if payload.temporary:
+            task = append_temporary_task(connection, ensure_recordable_plan(connection, day), payload.temporary)
+        else:
+            task = get_task_row_for_execution(connection, day, payload.task_id)
         prepare_execution_task(connection, task)
         settings = get_settings(connection)
         label_id, label_name = resolve_segment_label(settings, task["category"], payload.label_id, payload.segment_kind)
         exclude_new = handle_word_segment_conflict(
             connection, day, task["category"], label_id, payload.segment_kind, payload.duplicate_choice
         )
-        start_str, end_str = local_iso(payload.started_at), local_iso(payload.ended_at)
-        check_segment_overlap(connection, day, task["id"], start_str, end_str)
-        connection.execute(
-            """INSERT INTO task_execution_segments(
-                   plan_date,task_id,segment_kind,label_id,label_name,started_at,ended_at,time_category,included,stop_reason
-               ) VALUES(?,?,?,?,?,?,?,?,?,'manual')""",
-            (
-                day,
-                task["id"],
-                payload.segment_kind,
-                label_id,
-                label_name,
-                start_str,
-                end_str,
-                resolve_segment_category(settings, payload.segment_kind, label_id, payload.time_category),
-                0 if exclude_new else 1,
-            ),
-        )
+        if payload.minutes:
+            connection.execute(
+                """INSERT INTO task_duration_records(task_id,minutes,label_id,label_name,source,included)
+                   VALUES(?,?,?,?,'check',?)""",
+                (task["id"], payload.minutes, label_id or "manual_duration", label_name or "补记", int(not exclude_new)),
+            )
+        else:
+            if payload.recent_minutes:
+                end = parse_iso_datetime(now_iso())
+                start_str, end_str = local_iso(end - timedelta(minutes=payload.recent_minutes)), local_iso(end)
+                if not start_str.startswith(day) or not end_str.startswith(day):
+                    raise HTTPException(422, "刚刚结束仅支持今天，请指定时段")
+            else:
+                start_str, end_str = local_iso(payload.started_at), local_iso(payload.ended_at)
+            check_segment_overlap(connection, day, task["id"], start_str, end_str)
+            connection.execute(
+                """INSERT INTO task_execution_segments(
+                       plan_date,task_id,segment_kind,label_id,label_name,started_at,ended_at,time_category,included,stop_reason
+                   ) VALUES(?,?,?,?,?,?,?,?,?,'manual')""",
+                (
+                    day,
+                    task["id"],
+                    payload.segment_kind,
+                    label_id,
+                    label_name,
+                    start_str,
+                    end_str,
+                    resolve_segment_category(settings, payload.segment_kind, label_id, payload.time_category),
+                    0 if exclude_new else 1,
+                ),
+            )
+        replay(connection, payload, operation, task["id"])
         connection.execute("UPDATE plans SET status='approved' WHERE id=? AND status='submitted'", (task["plan_id"],))
         sync_plan_tasks_to_db(connection, task["plan_id"])
         return build_execution_payload(connection, day)
@@ -618,7 +680,7 @@ def update_execution_segment(
             label_id, label_name = existing["label_id"], existing["label_name"]
         else:
             label_id, label_name = resolve_segment_label(settings, task["category"], payload.label_id, payload.segment_kind)
-        if existing["is_estimated"]:
+        if existing["is_estimated"] and not is_manual_check(existing):
             assert end_str is not None
             resize_correction(connection, existing, payload, start_str, end_str, now_iso())
         exclude_updated = handle_word_segment_conflict(
@@ -645,7 +707,7 @@ def update_execution_segment(
                 pause_resolved_at = now_iso()
         connection.execute(
             """UPDATE task_execution_segments
-               SET task_id=?, segment_kind=?, label_id=?, label_name=?, started_at=?, ended_at=?, time_category=?,
+               SET task_id=?, segment_kind=?, label_id=?, label_name=?, started_at=?, ended_at=?, time_category=?, is_estimated=?,
                    included=?, focus_group_id=?, pause_resolved_at=?
                WHERE id=?""",
             (
@@ -656,6 +718,7 @@ def update_execution_segment(
                 start_str,
                 end_str,
                 new_time_category,
+                0 if is_manual_check(existing) else existing["is_estimated"],
                 included,
                 focus_group_id,
                 pause_resolved_at,
@@ -694,7 +757,7 @@ def delete_execution_segment(plan_date: date, segment_id: int, request: Request)
             raise HTTPException(404, "时间段不存在")
         if existing["ended_at"] is None:
             raise HTTPException(409, "请先停止当前正在计时的记录，再删除它")
-        if existing["is_estimated"]:
+        if existing["is_estimated"] and not is_manual_check(existing):
             undo_correction(connection, existing, now_iso())
         else:
             connection.execute("DELETE FROM task_execution_segments WHERE id=?", (segment_id,))

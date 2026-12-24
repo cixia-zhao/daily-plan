@@ -54,6 +54,7 @@ if(!base || !['127.0.0.1','localhost'].includes(new URL(base).hostname)) throw E
   assert(seconds(await clock())>=initial+2,'时钟每秒前进');
   await page.locator('#execution-controls-close').click();await card().locator('h3').click();
   assert(seconds(await clock())>=initial+2,'选择卡片不重置时钟');
+  await page.locator('#execution-controls-close').click();
   await card().locator('.task-start-button').click();
   await card().locator('[data-start-label-id=effective_math_course]').click();
   await page.waitForFunction(()=>document.querySelector('#execute-active-badge').textContent.includes('网课'));

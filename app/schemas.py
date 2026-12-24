@@ -195,7 +195,15 @@ class QuickCorrectionInput(BaseModel):
     time_category: Literal["distraction", "life"]
 
 
+class ClosedWindow(BaseModel):
+    started_at: datetime
+    expected_start: datetime
+    expected_end: datetime
+    expected_label: str | None
+
+
 class TimeCorrectionInput(BaseModel):
+    closed_window: ClosedWindow | None = None
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{16,80}$")
     source_segment_id: int = Field(strict=True, gt=0)
@@ -214,13 +222,17 @@ class CorrectionShortcutInput(BaseModel):
 
 
 class ExecutionSegmentCreateInput(BaseModel):
+    request_id: UUID4 | None = None
+    temporary: TemporaryTaskInput | None = None
+    recent_minutes: int | None = Field(None, ge=1, le=1440, strict=True)
+    minutes: int | None = Field(None, ge=1, le=1440, strict=True)
     time_category: TimeCategory | None = None
     duplicate_choice: Literal["both", "manual", "timer"] | None = None
-    task_id: int
+    task_id: int | None = None
     segment_kind: ExecutionSegmentKind
     label_id: str | None = Field(default=None, max_length=100)
-    started_at: datetime
-    ended_at: datetime
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
 
 
 class ExecutionSegmentExpectedState(BaseModel):

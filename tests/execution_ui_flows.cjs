@@ -46,7 +46,8 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
     const englishCard=page.locator(`[data-execution-task-id="${english.id}"]`);
     // 空闲时直接开始当前选中任务的标签时间。
     await mathCard.locator('h3').click();
-    await page.locator('#execution-controls-fab').click();
+    await page.locator('#execution-controls').waitFor();
+    assert.equal((await state()).active_segment,null);
     await page.locator('#mobile-counted-toggle').click();
     await page.locator('#mobile-counted-panel').waitFor({state:'visible'});
     await page.locator('[data-label-id=counted_game]').click();
@@ -58,7 +59,7 @@ if (!baseUrl || !['127.0.0.1','localhost','[::1]'].includes(new URL(baseUrl).hos
     await page.locator('#mobile-return-effective').click();
     await waitForActive('正在做：');
     // 查看另一个任务不改变当前计时归属。
-    await page.locator('#execution-controls-close').click();await englishCard.locator('h3').click();await page.locator('#execution-mini-open').click();
+    await page.locator('#execution-controls-close').click();await englishCard.locator('h3').click();await page.locator('#execution-controls').waitFor();
     await page.locator('#mobile-interrupt-toggle').click();
     await page.locator('[data-label-id=interrupt_meal]').click();
     await page.locator('.activity-reminder-dialog button[type=submit]').click();

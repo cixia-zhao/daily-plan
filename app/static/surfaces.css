@@ -110,7 +110,10 @@ body[data-page=execute] .execute-route-project-trigger:hover:not(:disabled){bord
 #execution-controls .execution-sheet-body .chronology-heading button{padding:5px;min-width:40px;min-height:44px;background:transparent;border:0}
 .execution-sheet-body #execute-mobile-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:14px 0 0;border-top:1px solid var(--line);position:relative}
 .execution-sheet-body #execute-mobile-toolbar>button{flex:1 0 auto;padding:8px 6px;font-size:12px;background:var(--paper)}
-.execution-quick-open{flex-basis:100%!important}
+#execute-mobile-toolbar>.execution-quick-open{flex:1 0 calc(50% - 4px)!important;justify-content:center!important}
+#execution-page #execute-task-list .execution-task-card.selected{background:var(--accent-soft);box-shadow:inset 3px 0 var(--accent);border-radius:8px;padding-inline:10px}
+#execution-page .execution-task-card h3{cursor:pointer;min-height:44px}
+#execution-page .execution-task-card.selected h3{color:var(--accent-strong)}
 #execution-controls .execution-sheet-body .execution-mobile-label-panel{top:auto!important;bottom:100%;max-height:240px;overflow:auto;background:var(--surface);box-shadow:var(--shadow)}
 .execution-sheet-body #temporary-form{padding:14px;margin-top:12px}
 .execution-mini{position:fixed;z-index:25;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom) + var(--bottom-nav-height,0px));display:flex;align-items:center;gap:8px;max-width:620px;margin:auto;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 22px #30271920}
